@@ -1,7 +1,7 @@
 # v1 任务拆分
 
 > 配套文档：[`../plan.md`](../plan.md)、[`v1-requirements.md`](v1-requirements.md)
-> 状态：全部**未开工**
+> 状态：T0–T2 已提交；T3 已完成待验收；T4 起未开工
 > 纪律：一次只做一个任务；每个任务完成→自测通过→用户验收→提交 git（一次提交只做一件事）
 
 ## 里程碑
@@ -18,8 +18,8 @@
 | --- | --- | --- | --- | --- |
 | T0 | 环境验证 | — | 启动 AVD `Medium_Phone_API_36.1`，`adb devices` 能看到设备；确认 Gradle 首次构建可下载依赖（镜像已配） | 已完成 |
 | T1 | 工程脚手架 | T0 | Gradle（Kotlin DSL）+ Compose + Material 3 骨架；包名确定；主题 token 文件就位；模拟器上能显示占位首页 | 已完成并提交 |
-| T2 | 数据层 | T1 | Room 实体/DAO/数据库 + 分类种子数据 + Repository；JVM 与 DAO 测试通过 | 已完成，待用户验收 |
-| T3 | 月度账目列表页 | T2 | 列表按日期倒序渲染、空态、当月收入/支出合计；数据来自数据库 | 未开始 |
+| T2 | 数据层 | T1 | Room 实体/DAO/数据库 + 分类种子数据 + Repository；JVM 与 DAO 测试通过 | 已提交 |
+| T3 | 月度账目列表页 | T2 | 列表按日期倒序渲染、空态、当月收入/支出合计；数据来自数据库 | 已完成，待用户验收 |
 | T4 | 记一笔 | T3 | 金额键盘优先、默认今天、默认「其它」、记住上次分类、≤3 次点击完成；保存后列表与合计刷新 | 未开始 |
 | T5 | 编辑与删除 | T4 | 点击列表项可改金额/分类/描述/日期；删除二次确认；改完列表与合计同步 | 未开始 |
 | T6 | 月份切换 | T4 | 顶部 `2026-09` 选择器；切换后列表与合计联动；历史月份记账的日期归属正确 | 未开始 |
@@ -48,6 +48,16 @@
 - 领域层：`EntryType`、`MonthTotals`（月合计）、`YearMonthRange`（按月查询区间，用 epochDay 规避时区问题）
 - 修复：顶栏用 `statusBarsPadding()` 避让系统状态栏，不再与状态栏重叠
 - 测试：JVM 单测 19 项通过；模拟器 instrumented 测试 7 项通过（DAO 增删改查/按月查询/排序/Flow 推送、分类种子与默认分类）
+- 提交：`2dfdab9`（数据层）、`3f575db`（顶栏避让）
+
+### T3（2026-09-11）
+
+- 领域层：新增 `EntryRecord`（仓库与界面之间的账目模型）；`Mappers` 增加 `EntryEntity.toRecord()` / `List.toRecords()`
+- 状态层：新增 `ui/HomeUiState.kt`（`EntryRow`、`HomeUiState`、`buildHomeUiState()` 与金额/日期格式化）与 `ui/HomeViewModel.kt`（Room Flow + 分类 Flow 合成 StateFlow，首次读取时写入默认分类）
+- 界面：`HomeScreen` 拆成「有状态入口 + 无状态 `HomeContent`」；列表按日期倒序渲染真实数据，空态文案随数据切换，顶部合计来自数据库；合计与列表之间加分隔线
+- 测试：JVM 单测 26 项通过（新增 `HomeUiStateTest` 6 项、`MappersTest` 补 1 项）；模拟器 instrumented 测试 10 项通过（新增 `HomeMonthDataTest` 3 项：空库空态、新增后列表与合计刷新、跨月不串数据）
+- 过程中发现：写集成用例时把「默认分类」误当成「吃饭」，实际默认是「其它」，被 instrumented 测试当场抓出并修正
+- 模拟器截图：`build/screenshots/t3-list.png`（有数据）、`build/screenshots/t3-empty.png`（空态）
 
 后续版本（不在 v1）：预算栏（v1.1）、觉察式对比（v1.1）、周预算分配（V2）、规划栏（V2）、收支总览图表（V2）。
 

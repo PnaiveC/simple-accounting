@@ -1,12 +1,12 @@
 # EXPERIENCE.md（simple-accounting）
 
 > 本文档供后续参与 **simple-accounting** 项目的 agent 参考，沉淀规划阶段的决策、踩过的坑与交接要点。
-> 最近更新：2026-09-11（规划阶段，**尚未开始编码**）
+> 最近更新：2026-09-11（开发中：T0–T2 已提交，T3 已完成待验收）
 
 ## 1. 项目现状速览
 
 - 项目目录：`simple-accounting`（**独立 git 仓库**，放在容器目录 `ai-power` 下）
-- 状态：仅完成规划与文档，没有一行应用代码
+- 状态：开发中，里程碑 M1 已完成（T0–T2 已提交），T3 完成待验收
 - 目标：安卓手机记账工具，记录日常收支并帮助用户警惕财富的不知不觉流失
 - 技术栈：Kotlin + Jetpack Compose + Room + DataStore，Material 3
 - 构建参数：minSdk 26、compileSdk / targetSdk 36、JDK 21（Zulu）
@@ -61,7 +61,7 @@
 
 1. `cd simple-accounting`，执行 `git log --oneline -10` 了解当前进度
 2. 依次阅读 `plan.md`、`docs/v1-requirements.md`、`docs/v1-tasks.md`
-3. 从 `T0（环境验证）` 开始，不要跳过模拟器验证直接写界面
+3. 进度以 `docs/v1-tasks.md` 的「实施记录」为准：已完成的任务那里有提交号，下一个未完成任务从任务表里找；不要跳过模拟器验证直接写界面
 4. 遵守纪律：一次只做一个任务、每步带测试、经用户验收后再提交、`plan.md` 未经同意不得修改
 5. 每次交付都要给出可观察证据（模拟器截图/录屏、测试输出），不要只说"已完成"
 
@@ -72,6 +72,7 @@
 | T0 环境验证 | 模拟器启动（WHPX 可用）、首次构建经阿里云镜像拉依赖 | `adb devices`、`assembleDebug` 成功 |
 | T1 工程骨架 | Compose + Material 3 骨架、主题 token、占位首页、`domain/Money` | `MoneyTest` 10 项 + 模拟器截图 |
 | T2 数据层 | Room 实体/DAO/数据库/schema、分类种子、两个 Repository、`AppContainer`、状态栏避让修复 | JVM 单测 19 项 + 模拟器 instrumented 测试 7 项 |
+| T3 月度列表 | 首页接真实数据：`EntryRecord`、`buildHomeUiState()` 纯函数、`HomeViewModel`（Room + 分类 Flow 合成）、有状态/无状态界面拆分 | JVM 单测 26 项 + 模拟器 instrumented 测试 10 项 + 有数据/空态两张截图 |
 
 ### 新踩到的坑（T2）
 
@@ -81,3 +82,12 @@
 | KSP 版本必须与 Kotlin 对齐 | KSP 有新旧两套版本号（`2.2.21-2.0.5` 与 `2.3.10`） | 本机 Kotlin 为 2.3.10，选 KSP 2.3.10 |
 | 顶栏与状态栏重叠 | 自绘顶栏不会自动处理系统栏 inset，齿轮/月份被状态栏压住 | 顶栏容器加 `Modifier.statusBarsPadding()` |
 | 自绘顶栏标题不居中 | Material 3 `TopAppBar` 的标题只在剩余空间内居中，会被左侧图标挤偏 | 改为自绘 `Box`：标题 `align(Center)`、齿轮 `align(CenterStart)` |
+
+### 新踩到的坑（T3）
+
+| 问题 | 现象 | 处理 |
+| --- | --- | --- |
+| 想当然的默认分类 | 集成用例里按「支出默认分类是第一个（吃饭）」来断言，实际默认是兜底名「其它」 | instrumented 测试当场失败并暴露假设错误；用例改为显式按名字查分类。**凡是「默认值」都别靠记忆，直接查种子数据或默认值常量。** |
+| 纯函数与 SQL 各排一次序 | DAO 已按 `occurredOn DESC, createdAt DESC` 排序，但界面状态若依赖它，换查询或加缓存就会错序 | `buildHomeUiState()` 自己再排一次（日期倒序 + id 倒序），顺序成为纯函数的不变式，可单测 |
+| 首次读取会闪空态 | StateFlow 初值没有数据，直接按「空列表」渲染会先闪一下「还没有账目」 | `HomeUiState.isLoading` 区分「还没读到」与「确实为空」，前者留白 |
+| 模拟器没有 sqlite3 | 想用 `adb shell sqlite3` 直接塞演示数据，镜像里没有该二进制（`run-as` 也没有） | 临时写一个 instrumented 测试走真实 Repository 写库，跑完即删；截图证据见 `build/screenshots/` |

@@ -1,7 +1,7 @@
 # v1 需求细化与技术方案
 
 > 配套文档：需求主文档 [`../plan.md`](../plan.md)、任务拆分 [`v1-tasks.md`](v1-tasks.md)
-> 版本：v1 规划稿（2026-09-11），**尚未开工**
+> 版本：v1 实施中（2026-09-11）：T0–T2 已提交，T3 已完成待验收
 > 本文承载「开发细节」，`plan.md` 只保留需求结论。
 
 ## 1. v1 功能范围与验收标准
@@ -55,11 +55,12 @@ simple-accounting/
    └─ src/
       ├─ main/java/<包名>/
       │  ├─ MainActivity.kt
-      │  ├─ ui/                Compose 界面（列表、记账表单、月份选择、设置）
+      │  ├─ SimpleAccountingApp.kt  Application，持有 AppContainer
+      │  ├─ di/                手工依赖装配（AppContainer）
+      │  ├─ ui/                Compose 界面 + 每屏的 ViewModel / UiState
       │  ├─ ui/theme/          颜色与主题 token
-      │  ├─ viewmodel/         ViewModel 与 UiState
-      │  ├─ data/              Room 实体、DAO、数据库、Repository
-      │  └─ domain/            纯逻辑：金额解析/格式化、月合计、预算阈值
+      │  ├─ data/              Room 实体、DAO、数据库、Repository、映射
+      │  └─ domain/            纯逻辑：金额解析/格式化、月合计、月份区间
       ├─ test/                 JVM 单元测试（核心逻辑）
       └─ androidTest/          模拟器上的 DAO 与 UI 测试
 ```
@@ -67,6 +68,20 @@ simple-accounting/
 包名：`cn.prologuez.simpleaccounting`（已确认）。
 
 核心逻辑（金额、合计、月份归属、阈值判定）必须放在 `domain/`，不依赖 Android API，这样才能用最快的 JVM 单测覆盖。
+
+### 首页数据流（T3 已落地）
+
+```
+Room EntryDao(Flow) ─┐
+                     ├─> HomeViewModel.uiState ──> HomeScreen ──> HomeContent（无状态）
+CategoryDao(Flow) ───┘        (StateFlow)          (取依赖)        (只吃 HomeUiState)
+```
+
+- 取数：`EntryRepository.observeMonth(月)` 与 `CategoryRepository.observeAll()` 用 `combine` 合成，任一侧变化都会自动重算，界面不做手动刷新。
+- 映射：`EntryEntity.toRecord()` 把存储细节（epochDay、类型编码）还原成 `domain/EntryRecord`；`buildHomeUiState()` 再算出列表行与月度合计。两者都是纯函数，用 JVM 单测覆盖。
+- 状态：`HomeUiState` 含 `month / totals / rows / isLoading`；`isLoading` 只在首次读取时为真，避免先闪一下「本月还没有账目」。
+- 界面：`HomeScreen` 负责取 `AppContainer` 并订阅状态，`HomeContent` 是无状态纯渲染函数，`@Preview` 与以后的截图测试直接喂 `HomeUiState` 即可。
+- 排序在 SQL 与纯函数里各写一次（`occurredOn DESC, createdAt DESC, id DESC`），避免界面顺序依赖 SQL 之外的隐含约定。
 
 ## 4. 数据模型
 

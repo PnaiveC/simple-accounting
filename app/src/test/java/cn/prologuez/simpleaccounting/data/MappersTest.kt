@@ -2,11 +2,35 @@ package cn.prologuez.simpleaccounting.data
 
 import cn.prologuez.simpleaccounting.data.local.entity.EntryEntity
 import cn.prologuez.simpleaccounting.domain.EntryType
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class MappersTest {
+
+    @Test
+    fun `账目实体转换为领域记录`() {
+        val entry = EntryEntity(
+            id = 7L,
+            amountCents = 3_200L,
+            type = EntryType.EXPENSE.code,
+            categoryId = 1L,
+            note = "午饭",
+            occurredOn = LocalDate.of(2026, 9, 11).toEpochDay(),
+            createdAt = 0L,
+            updatedAt = 0L,
+        )
+
+        val record = entry.toRecord()
+
+        assertEquals(7L, record.id)
+        assertEquals(EntryType.EXPENSE, record.type)
+        assertEquals(3_200L, record.amountCents)
+        assertEquals(1L, record.categoryId)
+        assertEquals("午饭", record.note)
+        assertEquals(LocalDate.of(2026, 9, 11), record.date)
+    }
 
     @Test
     fun `账目实体转换为月度合计`() {
