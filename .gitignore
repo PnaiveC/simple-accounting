@@ -1,0 +1,21 @@
+# Gradle / Android 构建产物
+.gradle/
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 本机配置
+local.properties
+.idea/
+*.iml
+
+# 打包与签名（不入库）
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# 临时目录
+.tmp-*/
