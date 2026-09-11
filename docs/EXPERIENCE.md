@@ -1,0 +1,66 @@
+# EXPERIENCE.md（simple-accounting）
+
+> 本文档供后续参与 **simple-accounting** 项目的 agent 参考，沉淀规划阶段的决策、踩过的坑与交接要点。
+> 最近更新：2026-09-11（规划阶段，**尚未开始编码**）
+
+## 1. 项目现状速览
+
+- 项目目录：`simple-accounting`（**独立 git 仓库**，放在容器目录 `ai-power` 下）
+- 状态：仅完成规划与文档，没有一行应用代码
+- 目标：安卓手机记账工具，记录日常收支并帮助用户警惕财富的不知不觉流失
+- 技术栈：Kotlin + Jetpack Compose + Room + DataStore，Material 3
+- 构建参数：minSdk 26、compileSdk / targetSdk 36、JDK 21（Zulu）
+- 包名：`cn.prologuez.simpleaccounting`
+- 金额方案：方案 A —— `Long`，单位「分」
+- 文档：
+  - [`../plan.md`](../plan.md) 需求主文档（**未经用户同意不得修改**）
+  - [`v1-requirements.md`](v1-requirements.md) 需求细化与技术方案
+  - [`v1-tasks.md`](v1-tasks.md) 任务拆分与里程碑
+
+接手前请按 `plan.md` → `v1-requirements.md` → `v1-tasks.md` 的顺序阅读。
+
+## 2. 已确认的关键决策
+
+| 决策 | 结论 | 说明 |
+| --- | --- | --- |
+| 平台 | 原生 Android | 用户明确选择方案二（Kotlin + Jetpack Compose），在 Vue/Capacitor 与 .NET MAUI 之间选定 |
+| 金额存储 | `Long` 存分 | 精确到分（两位小数）与整数分不冲突；禁用 `Float` / `Double` |
+| 包名 | `cn.prologuez.simpleaccounting` | 用户指定 |
+| v1 范围 | 六项 | 月度列表+收支合计、记一笔、编辑/删除、月份切换、主题三态、本地持久化+CSV 导出 |
+| 验收流程 | 模拟器 → APK → 真机 | 先在本机 AVD 验证，再导出 APK 交用户真机检验，通过后才提交 |
+| 仓库布局 | 容器目录 + 各项目独立仓库 | 方案二（`git subtree split`），2026-09-11 执行 |
+
+不在 v1：预算栏（v1.1）、觉察式对比（v1.1）、周预算分配（V2）、规划栏（V2）、收支总览图表（V2）。
+
+## 3. 规划阶段复盘
+
+1. **先探测工具链，再定技术方案。** 本次先做了只读探测（Android SDK / AVD / JDK / 有无 Flutter 与 MAUI 工作负载），确认本机具备原生 Android 开发条件后才确定方案。`novel-reading` 当初"没有 Rust 只能改用 C# 壳"的教训在这里被提前规避。
+2. **概念分歧要用证据澄清，不要照字面执行。** 用户最初认为"整数分存储"不妥、应"保留两位小数"，实际是概念误解：整数分正是"精确到分"的表示。通过实测浮点误差（`0.1+0.2=0.30000000000000004`、累加 10 次 0.1 得 `0.9999999999999999`）说明问题后再给方案选项，用户随即确认方案 A。处理同类分歧时：先给可复现证据，再给选项，最后请用户拍板。
+3. **"容器目录被当成单一仓库"是本次要修的结构问题。** 根目录既放跨项目文档又放项目代码，导致新项目继承旧项目的历史与平台约定。已按方案二拆分：容器仓库只跟踪 `AGENTS.md` / `README.md` / `.gitignore`，两个子项目各自独立。**新增探索项目时，第一天就建立"容器目录 / 项目独立仓库"的边界。**
+4. **文档分层是本次最有效的纪律。** 需求主文档 `plan.md` 只保留需求结论，技术细节全部下沉到 `docs/`。好处：需求文档不被技术细节淹没；agent 有明确的"哪些内容写到哪里"的规则；用户文档的修改权限边界清晰（`plan.md` 未经同意不得改）。
+5. **范围裁剪以"最小可用"为准，而不是"最少功能"。** 编辑/删除与 CSV 导出被判定为"基础可用性"而非增强功能：前者对应"记错一定要能改"，后者对应"卸载/换机不能丢账"。判断标准是"缺了它工具还能用吗"，而不是"实现起来麻烦吗"。
+
+## 4. 环境与工具链注意事项（本机实测）
+
+| 项目 | 现状 | 注意 |
+| --- | --- | --- |
+| JDK | Zulu 21（`JAVA_HOME` 已设置） | 与 AGP 兼容 |
+| Android SDK | `%LOCALAPPDATA%\Android\Sdk`，含 `platforms/android-36`、`build-tools/36.1.0`、`platform-tools`、`emulator`、`system-images/android-36.1/google_apis_playstore/x86_64` | 未设置 `ANDROID_HOME` / `ANDROID_SDK_ROOT`，首次构建可能需要 `local.properties` 指定 `sdk.dir` |
+| adb | 在 SDK 目录内，**不在 PATH** | 用绝对路径 `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` |
+| AVD | `Medium_Phone_API_36.1` | 硬件加速尚未验证，T0 第一件事就是启动它 |
+| Gradle | 用户目录 `.gradle` 已存在 | 首次构建仍需联网拉依赖，建议配置阿里云 Maven 镜像 |
+| 其它工具链 | 无 Flutter；.NET 10 已装但**无 MAUI 工作负载** | 若将来考虑 MAUI 需额外下载数 GB |
+
+沙箱与权限注意：
+
+- `.git` 目录只读：**git 写操作需在沙箱外（escalated）执行**。
+- `git subtree` 是 shell 脚本，在沙箱内会因 `sh.exe` 无法创建管道而失败，同样需要沙箱外执行。
+- 首次构建需要网络访问，按约定先向用户说明并获得确认。
+
+## 5. 交接时的开局清单
+
+1. `cd simple-accounting`，执行 `git log --oneline -10` 了解当前进度
+2. 依次阅读 `plan.md`、`docs/v1-requirements.md`、`docs/v1-tasks.md`
+3. 从 `T0（环境验证）` 开始，不要跳过模拟器验证直接写界面
+4. 遵守纪律：一次只做一个任务、每步带测试、经用户验收后再提交、`plan.md` 未经同意不得修改
+5. 每次交付都要给出可观察证据（模拟器截图/录屏、测试输出），不要只说"已完成"
