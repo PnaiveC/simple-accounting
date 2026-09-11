@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -74,6 +75,8 @@ fun HomeScreen(modifier: Modifier = Modifier) {
 
 /**
  * 顶部栏：月份居中，齿轮固定在左侧，底部用分隔线与内容区隔开。
+ *
+ * 用 statusBarsPadding() 避让系统状态栏，否则顶栏内容会与状态栏（时间、电量）重叠。
  */
 @Composable
 private fun HomeTopBar(
@@ -84,6 +87,7 @@ private fun HomeTopBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .height(56.dp),
         ) {
             Text(
