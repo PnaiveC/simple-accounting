@@ -14,7 +14,7 @@
 
 ## 技术栈（已确定）
 
-Kotlin + Jetpack Compose（原生 Android），Room 本地存储，Material 3 主题。
+应用名「节流记账」，Kotlin + Jetpack Compose（原生 Android），Room 本地存储，Material 3 主题。
 
 ## 开发与验收流程
 

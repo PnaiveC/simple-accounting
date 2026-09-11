@@ -21,6 +21,7 @@
 
 | 项 | 选型 | 说明 |
 | --- | --- | --- |
+| 应用名 | 节流记账 | 用户指定（`app_name`）；桌面上显示的名称 |
 | 语言 | Kotlin | Android 官方首选语言 |
 | UI | Jetpack Compose + Material 3 | 声明式 UI，主题与深色模式支持好 |
 | 导航 | Compose Navigation（单 Activity） | 页面少，避免多 Activity 复杂度 |
