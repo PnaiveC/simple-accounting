@@ -64,3 +64,20 @@
 3. 从 `T0（环境验证）` 开始，不要跳过模拟器验证直接写界面
 4. 遵守纪律：一次只做一个任务、每步带测试、经用户验收后再提交、`plan.md` 未经同意不得修改
 5. 每次交付都要给出可观察证据（模拟器截图/录屏、测试输出），不要只说"已完成"
+
+## 6. 开发阶段记录
+
+| 阶段 | 内容 | 验证方式 |
+| --- | --- | --- |
+| T0 环境验证 | 模拟器启动（WHPX 可用）、首次构建经阿里云镜像拉依赖 | `adb devices`、`assembleDebug` 成功 |
+| T1 工程骨架 | Compose + Material 3 骨架、主题 token、占位首页、`domain/Money` | `MoneyTest` 10 项 + 模拟器截图 |
+| T2 数据层 | Room 实体/DAO/数据库/schema、分类种子、两个 Repository、`AppContainer`、状态栏避让修复 | JVM 单测 19 项 + 模拟器 instrumented 测试 7 项 |
+
+### 新踩到的坑（T2）
+
+| 问题 | 现象 | 处理 |
+| --- | --- | --- |
+| 镜像缺包 | `androidx.room:room-testing:2.8.5` 在阿里云 Google 镜像上取不到 AAR，Gradle 不会自动回退到 `google()` | 当前测试用不上它，直接移除；将来做迁移测试再补，必要时把 `google()` 排到镜像前 |
+| KSP 版本必须与 Kotlin 对齐 | KSP 有新旧两套版本号（`2.2.21-2.0.5` 与 `2.3.10`） | 本机 Kotlin 为 2.3.10，选 KSP 2.3.10 |
+| 顶栏与状态栏重叠 | 自绘顶栏不会自动处理系统栏 inset，齿轮/月份被状态栏压住 | 顶栏容器加 `Modifier.statusBarsPadding()` |
+| 自绘顶栏标题不居中 | Material 3 `TopAppBar` 的标题只在剩余空间内居中，会被左侧图标挤偏 | 改为自绘 `Box`：标题 `align(Center)`、齿轮 `align(CenterStart)` |

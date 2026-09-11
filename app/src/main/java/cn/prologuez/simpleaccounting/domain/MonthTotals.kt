@@ -1,0 +1,37 @@
+package cn.prologuez.simpleaccounting.domain
+
+/** 计算月度合计所需的最小信息。 */
+data class MoneyFlow(
+    val type: EntryType,
+    /** 恒为正数，单位「分」 */
+    val amountCents: Long,
+)
+
+/** 某个月的收支合计（单位：分）。 */
+data class MonthTotals(
+    val incomeCents: Long = 0L,
+    val expenseCents: Long = 0L,
+) {
+    /** 结余 = 收入 − 支出 */
+    val balanceCents: Long get() = incomeCents - expenseCents
+
+    companion object {
+        val EMPTY = MonthTotals()
+    }
+}
+
+/**
+ * 统计月度合计。金额一律为正数，收支方向由 [MoneyFlow.type] 决定。
+ */
+fun calculateMonthTotals(flows: List<MoneyFlow>): MonthTotals {
+    var income = 0L
+    var expense = 0L
+    for (flow in flows) {
+        require(flow.amountCents >= 0L) { "金额不能为负：${flow.amountCents}" }
+        when (flow.type) {
+            EntryType.INCOME -> income += flow.amountCents
+            EntryType.EXPENSE -> expense += flow.amountCents
+        }
+    }
+    return MonthTotals(incomeCents = income, expenseCents = expense)
+}

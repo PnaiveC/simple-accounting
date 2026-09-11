@@ -154,6 +154,7 @@ simple-accounting/
 - **删除**：二次确认；v1 用对话框确认即可，撤销提示（Snackbar）作为 v1.1 优化。
 - **月份选择器**：年份 + 月份两列/网格选择；不引入日期轮盘组件。
 - **配色**：收入红、支出绿（保留用户偏好），但每条记录必须同时带 `+` / `−` 前缀或图标；预算阈值必须同时带进度条或百分比文字。
+- **顶部避让**：顶部栏必须用 `statusBarsPadding()` 避让系统状态栏，标题栏不得与状态栏重叠（T2 已修复）。
 
 ## 7. 主题与设计 token
 
@@ -178,6 +179,12 @@ simple-accounting/
 | 人工验收 | 模拟器 + 真机 APK | 由用户在模拟器截图/录屏上初步确认，再用 APK 在真机确认 |
 
 每次改动至少跑 `./gradlew test`；涉及数据库或界面时加跑 `./gradlew connectedDebugAndroidTest`（需要模拟器在运行）。
+
+实测结论：
+
+- T2 的 DAO/仓库测试直接用 `Room.inMemoryDatabaseBuilder` 跑在模拟器上（`connectedDebugAndroidTest`），不依赖 Robolectric，无需额外下载。
+- 依赖版本（本机实测可解析）：AGP 8.13.2、Kotlin 2.3.10、KSP 2.3.10（与 Kotlin 版本对齐）、Room 2.8.5、Compose BOM 2026.03.00。
+- 镜像注意：`androidx.room:room-testing:2.8.5` 在阿里云 Google 镜像上缺失，当前测试不需要它，故未引入；将来写数据库迁移测试时需要补上（必要时把 `google()` 仓库排到镜像前面临时解决）。
 
 ## 10. 构建、签名与交付
 

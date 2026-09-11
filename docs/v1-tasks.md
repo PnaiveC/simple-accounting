@@ -16,9 +16,9 @@
 
 | 编号 | 任务 | 依赖 | 完成标准 | 状态 |
 | --- | --- | --- | --- | --- |
-| T0 | 环境验证 | — | 启动 AVD `Medium_Phone_API_36.1`，`adb devices` 能看到设备；确认 Gradle 首次构建可下载依赖（镜像已配） | 未开始 |
-| T1 | 工程脚手架 | T0 | Gradle（Kotlin DSL）+ Compose + Material 3 骨架；包名确定；主题 token 文件就位；模拟器上能显示占位首页 | 未开始 |
-| T2 | 数据层 | T1 | Room 实体/DAO/数据库 + 分类种子数据 + Repository；JVM 与 DAO 测试通过 | 未开始 |
+| T0 | 环境验证 | — | 启动 AVD `Medium_Phone_API_36.1`，`adb devices` 能看到设备；确认 Gradle 首次构建可下载依赖（镜像已配） | 已完成 |
+| T1 | 工程脚手架 | T0 | Gradle（Kotlin DSL）+ Compose + Material 3 骨架；包名确定；主题 token 文件就位；模拟器上能显示占位首页 | 已完成并提交 |
+| T2 | 数据层 | T1 | Room 实体/DAO/数据库 + 分类种子数据 + Repository；JVM 与 DAO 测试通过 | 已完成，待用户验收 |
 | T3 | 月度账目列表页 | T2 | 列表按日期倒序渲染、空态、当月收入/支出合计；数据来自数据库 | 未开始 |
 | T4 | 记一笔 | T3 | 金额键盘优先、默认今天、默认「其它」、记住上次分类、≤3 次点击完成；保存后列表与合计刷新 | 未开始 |
 | T5 | 编辑与删除 | T4 | 点击列表项可改金额/分类/描述/日期；删除二次确认；改完列表与合计同步 | 未开始 |
@@ -26,6 +26,28 @@
 | T7 | 设置与主题 | T1 | 齿轮入口 + 侧边设置面板；深/浅/随系统三态；重启后保持 | 未开始 |
 | T8 | CSV 导出 | T5 | 导出文件包含日期、类型、分类、描述、金额；导出后能打开/分享该文件 | 未开始 |
 | T9 | 交付验收 | T6, T7, T8 | 模拟器截图/录屏交用户确认；`assembleDebug` 产出 APK 交用户真机安装检验 | 未开始 |
+
+## 实施记录
+
+### T0（2026-09-11）
+
+- 模拟器 `Medium_Phone_API_36.1` 启动成功，`adb devices` 可见 `emulator-5554`，`sys.boot_completed=1`，WHPX 硬件加速可用
+- 首次构建：缓存缺失的 6 个传递依赖 AAR 由阿里云镜像下载成功，`assembleDebug` 通过
+- 复用本机已缓存版本：AGP 8.13.2、Kotlin 2.3.10、Compose BOM 2026.03.00、aapt2 8.13.2
+
+### T1（2026-09-11）
+
+- 骨架：`settings.gradle.kts`、版本目录、Compose + Material 3、主题 token（语义色不硬编码）、占位首页、`domain/Money`
+- 用户反馈并已修正：月份居中、收支分两行、顶部加分隔线、新增「状态栏避让」要求
+- 应用名确定为「节流记账」；两个入口暂时只有「开发中」提示（正式功能在 T4 / T7）
+- 测试：`MoneyTest` 10 项通过；模拟器截图验证
+
+### T2（2026-09-11）
+
+- 数据层：`EntryEntity` / `CategoryEntity`、`EntryDao` / `CategoryDao`、`SimpleAccountingDatabase`（v1，导出 schema）、默认分类种子、`EntryRepository` / `CategoryRepository`、`AppContainer` 手工装配
+- 领域层：`EntryType`、`MonthTotals`（月合计）、`YearMonthRange`（按月查询区间，用 epochDay 规避时区问题）
+- 修复：顶栏用 `statusBarsPadding()` 避让系统状态栏，不再与状态栏重叠
+- 测试：JVM 单测 19 项通过；模拟器 instrumented 测试 7 项通过（DAO 增删改查/按月查询/排序/Flow 推送、分类种子与默认分类）
 
 后续版本（不在 v1）：预算栏（v1.1）、觉察式对比（v1.1）、周预算分配（V2）、规划栏（V2）、收支总览图表（V2）。
 
