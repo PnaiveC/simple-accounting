@@ -50,4 +50,13 @@ object Money {
         val magnitude = abs(cents)
         return String.format(Locale.US, "%d.%02d", magnitude / 100, magnitude % 100)
     }
+
+    /**
+     * 把「分」格式化成适合回填到输入框的文本：去掉无意义的小数尾零。
+     *
+     * 例：3200 -> "32"，3250 -> "32.5"，3205 -> "32.05"。
+     * 编辑已有账目时用它回填，否则用户想改金额会先被「已满两位小数」挡住。
+     */
+    fun formatCentsForInput(cents: Long): String =
+        formatCents(cents).trimEnd('0').trimEnd('.')
 }

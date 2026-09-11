@@ -1,7 +1,7 @@
 # EXPERIENCE.md（simple-accounting）
 
 > 本文档供后续参与 **simple-accounting** 项目的 agent 参考，沉淀规划阶段的决策、踩过的坑与交接要点。
-> 最近更新：2026-09-11（开发中：T0–T2 已提交，T3 已完成待验收）
+> 最近更新：2026-09-11（开发中：T0–T3 已提交，T4+T5 已完成待验收）
 
 ## 1. 项目现状速览
 
@@ -73,6 +73,7 @@
 | T1 工程骨架 | Compose + Material 3 骨架、主题 token、占位首页、`domain/Money` | `MoneyTest` 10 项 + 模拟器截图 |
 | T2 数据层 | Room 实体/DAO/数据库/schema、分类种子、两个 Repository、`AppContainer`、状态栏避让修复 | JVM 单测 19 项 + 模拟器 instrumented 测试 7 项 |
 | T3 月度列表 | 首页接真实数据：`EntryRecord`、`buildHomeUiState()` 纯函数、`HomeViewModel`（Room + 分类 Flow 合成）、有状态/无状态界面拆分 | JVM 单测 26 项 + 模拟器 instrumented 测试 10 项 + 有数据/空态两张截图 |
+| T4+T5 记一笔/编辑删除 | 表单状态与按键规则（`AmountInput`）、`EntryFormViewModel`、`EntryFormScreen`（自绘键盘 + DatePicker + 删除二次确认）、DataStore 记住上次分类、首页底部预留区 | JVM 单测 40 项 + 模拟器 instrumented 测试 18 项 + 真实点击跑通新增/编辑 + 三档字体共 9 张截图 |
 
 ### 新踩到的坑（T2）
 
@@ -91,3 +92,14 @@
 | 纯函数与 SQL 各排一次序 | DAO 已按 `occurredOn DESC, createdAt DESC` 排序，但界面状态若依赖它，换查询或加缓存就会错序 | `buildHomeUiState()` 自己再排一次（日期倒序 + id 倒序），顺序成为纯函数的不变式，可单测 |
 | 首次读取会闪空态 | StateFlow 初值没有数据，直接按「空列表」渲染会先闪一下「还没有账目」 | `HomeUiState.isLoading` 区分「还没读到」与「确实为空」，前者留白 |
 | 模拟器没有 sqlite3 | 想用 `adb shell sqlite3` 直接塞演示数据，镜像里没有该二进制（`run-as` 也没有） | 临时写一个 instrumented 测试走真实 Repository 写库，跑完即删；截图证据见 `build/screenshots/` |
+
+### 新踩到的坑（T4+T5）
+
+| 问题 | 现象 | 处理 |
+| --- | --- | --- |
+| androidTest 方法名不能带空格 | 用例名 `金额必须大于 0` 让 `dexBuilderDebugAndroidTest` 报 `Space characters in SimpleName ... not allowed prior to DEX version 040` | androidTest 里一律用无空格的反引号名；JVM 单测没这个限制 |
+| 大号字体把分类标签挤出屏幕 | 字体 1.3 时「其它」被右边缘裁掉，横向滚动又没有可见提示，看起来像布局坏了 | 横向滚动改 `FlowRow` 换行。**这类问题只有真机/模拟器换字体跑一遍才看得见，靠读代码发现不了。** |
+| 键盘与滚动区互相"咬边" | 编辑页字体放大后，底部的删除按钮在键盘上方被整齐切断 | 键盘加分隔线 + 底色做成"停靠面板"，让被挡住的字段读起来是"可滚动"而不是"被截断"；并压缩键盘行高与字段间距 |
+| 编辑时金额回填 `32.00` 后按键无反应 | 输入规则限制"小数最多两位"，回填带尾零的文本会立刻占满小数位 | 新增 `Money.formatCentsForInput()`，回填成 `32` / `32.5` / `32.05`，并加单测 |
+| 截图要在三档字体下分别拍 | 只拍默认字体时，上面两个问题都发现不了 | 用 `adb shell settings put system font_scale {0.85,1.0,1.3}` + `am force-stop` 重启后截屏；定为界面交付的固定流程 |
+| 自绘键盘 vs 系统输入法 | 系统输入法高度与弹收时机随输入法和机型变化，「进入即聚焦金额」在多设备上不可控 | 金额输入用自绘数字键盘（`1-9 . 0 ⌫`），固定在表单底部，不依赖 IME |

@@ -1,5 +1,7 @@
 package cn.prologuez.simpleaccounting.domain
 
+import cn.prologuez.simpleaccounting.ui.AmountInput
+import cn.prologuez.simpleaccounting.ui.KeypadKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -69,5 +71,21 @@ class MoneyTest {
             assertEquals(sample, Money.formatCents(cents))
             assertEquals(cents, Money.parseYuanToCents(Money.formatCents(cents)))
         }
+    }
+
+    @Test
+    fun `回填输入框时去掉无意义的小数尾零`() {
+        assertEquals("32", Money.formatCentsForInput(3_200L))
+        assertEquals("32.5", Money.formatCentsForInput(3_250L))
+        assertEquals("32.05", Money.formatCentsForInput(3_205L))
+        assertEquals("100", Money.formatCentsForInput(10_000L))
+    }
+
+    @Test
+    fun `回填文本可以继续按键盘编辑`() {
+        // 回填 "32" 之后还能再按一位数字（若是 "32.00" 就会被「已满两位小数」挡住）
+        val backfilled = Money.formatCentsForInput(3_200L)
+
+        assertEquals("325", AmountInput.applyKey(backfilled, KeypadKey.FIVE))
     }
 }

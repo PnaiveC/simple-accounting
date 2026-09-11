@@ -127,8 +127,8 @@ CategoryDao(Flow) ───┘        (StateFlow)          (取依赖)        (�
 
 | 键 | 说明 |
 | --- | --- |
-| themeMode | `SYSTEM`（默认）/ `LIGHT` / `DARK` |
-| lastUsedCategoryId | v1 可选，用于「记住上次分类」；若不持久化则退化为会话内记忆 |
+| themeMode | `SYSTEM`（默认）/ `LIGHT` / `DARK`，T7 使用 |
+| lastUsedCategoryId.0 / lastUsedCategoryId.1 | `Long`，用于「记住上次分类」，按收支类型各存一份（0=支出，1=收入）；T4 已实现，落在 DataStore `simple-accounting-preferences` |
 
 ## 5. 金额表示（**已确认：方案 A**）
 
@@ -164,12 +164,16 @@ CategoryDao(Flow) ───┘        (StateFlow)          (取依赖)        (�
 ## 6. 交互细节
 
 - **记一笔的输入顺序**：金额 → 分类 → （可选）描述/日期。金额输入即校验（非数字、负数、超过两位小数、金额为 0 的处理规则需明确）。
+- **自绘数字键盘**（T4 落地）：键盘固定在表单底部，不弹系统输入法。理由是系统输入法的高度、弹收时机在不同机型/输入法上都不一样，记账是高频动作，金额输入必须随时可用。规则：整数最多 9 位、小数最多 2 位、不允许前导 0、金额为 0 不能保存。
+- **编辑时回填金额要去掉尾零**：`1250` 分回填成 `"12.5"` 而不是 `"12.50"`，否则用户想改金额时会先被「已满两位小数」挡住。见 `Money.formatCentsForInput()`。
 - **列表排序**：`occurredOn DESC, createdAt DESC`，同一天内后录入的排在上面。
 - **编辑入口**：点击列表项直接进入编辑弹层，不做长按隐藏手势（隐藏手势对新用户不可发现）。
 - **删除**：二次确认；v1 用对话框确认即可，撤销提示（Snackbar）作为 v1.1 优化。
 - **月份选择器**：年份 + 月份两列/网格选择；不引入日期轮盘组件。
 - **配色**：收入红、支出绿（保留用户偏好），但每条记录必须同时带 `+` / `−` 前缀或图标；预算阈值必须同时带进度条或百分比文字。
 - **顶部避让**：顶部栏必须用 `statusBarsPadding()` 避让系统状态栏，标题栏不得与状态栏重叠（T2 已修复）。
+- **底部预留区**（T4 落地）：首页底部固定预留 96dp，用虚线框占位显示「预算栏 · 规划栏（v1.1）」，右侧让开 FAB 的位置。目的是 v1.1 加预算栏时不必重排整页。
+- **字体放大不能坏布局**（T4 落地）：系统字体放大到 1.3 时，分类标签用 `FlowRow` 换行而不是被裁掉；表单字段区可滚动，键盘做成停靠面板。交付截图必须覆盖小（0.85）/ 正常（1.0）/ 大（1.3）三档。
 
 ## 7. 主题与设计 token
 
@@ -200,6 +204,8 @@ CategoryDao(Flow) ───┘        (StateFlow)          (取依赖)        (�
 - T2 的 DAO/仓库测试直接用 `Room.inMemoryDatabaseBuilder` 跑在模拟器上（`connectedDebugAndroidTest`），不依赖 Robolectric，无需额外下载。
 - 依赖版本（本机实测可解析）：AGP 8.13.2、Kotlin 2.3.10、KSP 2.3.10（与 Kotlin 版本对齐）、Room 2.8.5、Compose BOM 2026.03.00。
 - 镜像注意：`androidx.room:room-testing:2.8.5` 在阿里云 Google 镜像上缺失，当前测试不需要它，故未引入；将来写数据库迁移测试时需要补上（必要时把 `google()` 仓库排到镜像前面临时解决）。
+- T4 的 `androidx.datastore:datastore-preferences:1.1.1` 在阿里云镜像上可以解析，无需换源。
+- **instrumented 测试的方法名不能带空格**：D8 在 DEX < 040 下拒绝 SimpleName 含空格（`金额必须大于 0` 会让 `dexBuilderDebugAndroidTest` 直接失败）。JVM 单测无此限制。androidTest 里一律用无空格的中文反引号命名。
 
 ## 10. 构建、签名与交付
 

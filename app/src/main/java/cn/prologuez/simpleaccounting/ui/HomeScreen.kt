@@ -5,7 +5,6 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,13 +24,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.prologuez.simpleaccounting.SimpleAccountingApp
@@ -43,12 +50,14 @@ import cn.prologuez.simpleaccounting.ui.theme.SimpleAccountingTheme
 import java.time.LocalDate
 import java.time.YearMonth
 
+/** 表单状态：-1 表示不在记一笔界面，0 表示新建，>0 表示编辑对应 id 的账目。 */
+private const val FORM_CLOSED = -1L
+private const val FORM_NEW_ENTRY = 0L
+
 /**
  * 有状态入口：当月列表与合计取自 [HomeViewModel]，数据来自本地数据库。
  *
- * 尚未接线的两个入口仍给「开发中」提示，避免点了没反应：
- * - 记一笔 -> T4
- * - 设置（主题）-> T7
+ * 设置入口（齿轮 -> T7）尚未接线，暂时给「开发中」提示，避免点了没反应。
  */
 @Composable
 fun HomeScreen(modifier: Modifier = Modifier) {
@@ -64,10 +73,22 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     )
     val state by viewModel.uiState.collectAsState()
 
+    var formEntryId by rememberSaveable { mutableLongStateOf(FORM_CLOSED) }
+
+    if (formEntryId != FORM_CLOSED) {
+        EntryFormScreen(
+            entryId = formEntryId.takeIf { it != FORM_NEW_ENTRY },
+            onClose = { formEntryId = FORM_CLOSED },
+            modifier = modifier,
+        )
+        return
+    }
+
     HomeContent(
         state = state,
         onSettingsClick = { context.showPlaceholderTip("设置界面将在 T7 实现") },
-        onAddClick = { context.showPlaceholderTip("记一笔将在 T4 实现") },
+        onAddClick = { formEntryId = FORM_NEW_ENTRY },
+        onEntryClick = { formEntryId = it },
         modifier = modifier,
     )
 }
@@ -78,6 +99,7 @@ private fun HomeContent(
     state: HomeUiState,
     onSettingsClick: () -> Unit,
     onAddClick: () -> Unit,
+    onEntryClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -103,14 +125,23 @@ private fun HomeContent(
             MonthSummary(totals = state.totals)
             HorizontalDivider(modifier = Modifier.padding(top = 12.dp))
 
-            // 首次读取期间留白，避免先闪一下「本月还没有账目」
-            if (!state.isLoading) {
-                if (state.isEmpty) {
-                    EmptyHint()
-                } else {
-                    EntryList(rows = state.rows)
+            // 中间区域吃掉剩余高度：底部预留区因此始终贴底
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                // 首次读取期间留白，避免先闪一下「本月还没有账目」
+                if (!state.isLoading) {
+                    if (state.isEmpty) {
+                        EmptyHint()
+                    } else {
+                        EntryList(rows = state.rows, onEntryClick = onEntryClick)
+                    }
                 }
             }
+
+            ReservedBottomArea()
         }
     }
 }
@@ -186,29 +217,30 @@ private fun SummaryLine(
 }
 
 @Composable
-private fun ColumnScope.EntryList(rows: List<EntryRow>) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f),
-    ) {
+private fun EntryList(
+    rows: List<EntryRow>,
+    onEntryClick: (Long) -> Unit,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
         items(items = rows, key = { it.id }) { row ->
-            EntryRowItem(row = row)
+            EntryRowItem(row = row, onClick = { onEntryClick(row.id) })
         }
     }
 }
 
 /**
- * 一行账目：日期 + 分类 / 描述 + 带符号金额。
- *
- * 点击进入编辑是 T5 的内容，现在先不给点击反馈，避免误以为点了没反应。
+ * 一行账目：日期 + 分类 / 描述 + 带符号金额。点击进入编辑（T5）。
  */
 @Composable
-private fun EntryRowItem(row: EntryRow) {
+private fun EntryRowItem(
+    row: EntryRow,
+    onClick: () -> Unit,
+) {
     val appColors = LocalAppColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -247,12 +279,61 @@ private fun EmptyHint() {
     )
 }
 
+/**
+ * 底部预留区：左侧预算栏、右侧规划栏的位置。
+ *
+ * v1 不实现这两块，但先把高度占住并把 FAB 的位置让开，
+ * 避免 v1.1 加预算栏时整页布局返工（见 plan.md 的【补充】）。
+ */
+@Composable
+private fun ReservedBottomArea() {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(RESERVED_BOTTOM_HEIGHT)
+                .padding(start = 16.dp, end = 88.dp, top = 12.dp, bottom = 12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .dashedBorder(color = MaterialTheme.colorScheme.outlineVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "预算栏 · 规划栏（v1.1）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalAppColors.current.secondaryText,
+                )
+            }
+        }
+    }
+}
+
+private fun Modifier.dashedBorder(
+    color: Color,
+    cornerRadius: Dp = 12.dp,
+    strokeWidth: Dp = 1.dp,
+): Modifier = drawBehind {
+    drawRoundRect(
+        color = color,
+        cornerRadius = CornerRadius(cornerRadius.toPx()),
+        style = Stroke(
+            width = strokeWidth.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 12f), 0f),
+        ),
+    )
+}
+
 private fun EntryType.amountColor(appColors: AppColors): Color = when (this) {
     EntryType.INCOME -> appColors.income
     EntryType.EXPENSE -> appColors.expense
 }
 
-/** 临时提示：正式功能接入后（T4 / T7）删除。 */
+private val RESERVED_BOTTOM_HEIGHT = 96.dp
+
+/** 临时提示：正式功能接入后（T7）删除。 */
 private fun Context.showPlaceholderTip(message: String) {
     Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 }
@@ -294,6 +375,7 @@ private fun HomeContentPreview() {
             ),
             onSettingsClick = {},
             onAddClick = {},
+            onEntryClick = {},
         )
     }
 }

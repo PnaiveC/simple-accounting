@@ -1,7 +1,7 @@
 # v1 任务拆分
 
 > 配套文档：[`../plan.md`](../plan.md)、[`v1-requirements.md`](v1-requirements.md)
-> 状态：T0–T2 已提交；T3 已完成待验收；T4 起未开工
+> 状态：T0–T3 已提交；T4+T5（合并交付）已完成待验收；T6 起未开工
 > 纪律：一次只做一个任务；每个任务完成→自测通过→用户验收→提交 git（一次提交只做一件事）
 
 ## 里程碑
@@ -19,9 +19,8 @@
 | T0 | 环境验证 | — | 启动 AVD `Medium_Phone_API_36.1`，`adb devices` 能看到设备；确认 Gradle 首次构建可下载依赖（镜像已配） | 已完成 |
 | T1 | 工程脚手架 | T0 | Gradle（Kotlin DSL）+ Compose + Material 3 骨架；包名确定；主题 token 文件就位；模拟器上能显示占位首页 | 已完成并提交 |
 | T2 | 数据层 | T1 | Room 实体/DAO/数据库 + 分类种子数据 + Repository；JVM 与 DAO 测试通过 | 已提交 |
-| T3 | 月度账目列表页 | T2 | 列表按日期倒序渲染、空态、当月收入/支出合计；数据来自数据库 | 已完成，待用户验收 |
-| T4 | 记一笔 | T3 | 金额键盘优先、默认今天、默认「其它」、记住上次分类、≤3 次点击完成；保存后列表与合计刷新 | 未开始 |
-| T5 | 编辑与删除 | T4 | 点击列表项可改金额/分类/描述/日期；删除二次确认；改完列表与合计同步 | 未开始 |
+| T3 | 月度账目列表页 | T2 | 列表按日期倒序渲染、空态、当月收入/支出合计；数据来自数据库 | 已提交 |
+| T4+T5 | 记一笔 + 编辑/删除（合并交付） | T3 | 金额键盘优先、默认今天、默认「其它」、记住上次分类、≤3 次点击完成；点击列表项可改金额/分类/描述/日期；删除二次确认；保存/编辑/删除后列表与合计同步 | 已完成，待用户验收 |
 | T6 | 月份切换 | T4 | 顶部 `2026-09` 选择器；切换后列表与合计联动；历史月份记账的日期归属正确 | 未开始 |
 | T7 | 设置与主题 | T1 | 齿轮入口 + 侧边设置面板；深/浅/随系统三态；重启后保持 | 未开始 |
 | T8 | CSV 导出 | T5 | 导出文件包含日期、类型、分类、描述、金额；导出后能打开/分享该文件 | 未开始 |
@@ -58,6 +57,19 @@
 - 测试：JVM 单测 26 项通过（新增 `HomeUiStateTest` 6 项、`MappersTest` 补 1 项）；模拟器 instrumented 测试 10 项通过（新增 `HomeMonthDataTest` 3 项：空库空态、新增后列表与合计刷新、跨月不串数据）
 - 过程中发现：写集成用例时把「默认分类」误当成「吃饭」，实际默认是「其它」，被 instrumented 测试当场抓出并修正
 - 模拟器截图：`build/screenshots/t3-list.png`（有数据）、`build/screenshots/t3-empty.png`（空态）
+
+### T4+T5（2026-09-11，按用户要求合并交付）
+
+- 表单状态：新增 `ui/EntryFormUiState.kt`（`KeypadKey`、`AmountInput` 按键规则、`EntryFormUiState` 校验与 `canSave`）与 `ui/EntryFormViewModel.kt`（新增/编辑共用一套加载、保存、删除逻辑）
+- 表单界面：新增 `ui/EntryFormScreen.kt`（`EntryFormScreen` 有状态入口 + `EntryFormContent` 无状态内容）；支出/收入切换、`¥` 大号金额、分类标签、描述、日期（Material3 DatePicker）、编辑态的删除按钮 + 二次确认对话框
+- 金额输入：自绘数字键盘固定在表单底部（`1-9 . 0 ⌫`），不依赖系统输入法；整数最多 9 位、小数最多 2 位、不允许前导 0
+- 记住上次分类：新增 `data/repository/LastUsedCategoryStore.kt`（DataStore，按收支类型各存一份），保存时写入、下次新建时优先选中；`Money.formatCentsForInput()` 回填时去掉无用尾零，否则编辑已有金额后无法继续按键
+- 首页：列表项可点击进入编辑；`HomeScreen` 用 `rememberSaveable` 的 id 区分「关闭 / 新建 / 编辑」三态，编辑态用 `BackHandler` 返回列表
+- 底部预留区：`ReservedBottomArea()` 固定 96dp + 虚线占位，右侧让开 FAB，为 v1.1 的预算栏与规划栏占位（plan.md【补充】）
+- 字体适配修复（由三档截图暴露）：分类标签由横向滚动改为 `FlowRow` 换行，避免大号字体下「其它」被右边缘裁掉；键盘加分隔线与底色做成停靠面板，字体放大时字段区可滚动且视觉上能看出内容是被面板挡住
+- 测试：JVM 单测 40 项通过（新增 `AmountInputTest` 6 项、`EntryFormUiStateTest` 6 项、`MoneyTest` 补 2 项）；模拟器 instrumented 测试 18 项通过（新增 `EntryRepositoryTest` 6 项、`LastUsedCategoryStoreTest` 2 项）
+- 界面验证：模拟器真实点击跑通「记一笔 → 保存 → 列表与合计刷新」（支出 140.40 → 152.90）与「点列表项 → 改分类 → 保存 → 列表更新」；删除弹二次确认
+- 截图：`build/screenshots/t4-{small,normal,large}-{home,new,edit}.png` 共 9 张，另加 `t4-normal-delete-confirm.png`、`t4-normal-after-save.png`、`t4-normal-after-edit.png`
 
 后续版本（不在 v1）：预算栏（v1.1）、觉察式对比（v1.1）、周预算分配（V2）、规划栏（V2）、收支总览图表（V2）。
 

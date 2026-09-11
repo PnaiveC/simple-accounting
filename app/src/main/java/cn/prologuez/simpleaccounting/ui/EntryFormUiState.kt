@@ -1,0 +1,104 @@
+package cn.prologuez.simpleaccounting.ui
+
+import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.domain.Money
+import java.time.LocalDate
+
+/** 分类标签用的最小信息。 */
+data class CategoryOption(
+    val id: Long,
+    val name: String,
+)
+
+/**
+ * 自绘数字键盘的按键。
+ *
+ * 用自绘键盘而不是系统输入法：进入「记一笔」金额输入永远可用，
+ * 不受输入法弹收、遮挡、不同机型键盘高度差异影响。
+ */
+enum class KeypadKey(val label: String, val digit: Int? = null) {
+    ONE("1", 1),
+    TWO("2", 2),
+    THREE("3", 3),
+    FOUR("4", 4),
+    FIVE("5", 5),
+    SIX("6", 6),
+    SEVEN("7", 7),
+    EIGHT("8", 8),
+    NINE("9", 9),
+    DOT("."),
+    ZERO("0", 0),
+    BACKSPACE("⌫"),
+}
+
+/**
+ * 金额输入规则（纯函数，便于单测）。
+ *
+ * 约束：整数最多 9 位、小数最多 2 位、不允许前导 0、小数点只能有一个。
+ */
+object AmountInput {
+
+    const val MAX_INTEGER_DIGITS = 9
+    const val MAX_FRACTION_DIGITS = 2
+
+    fun applyKey(current: String, key: KeypadKey): String = when (key) {
+        KeypadKey.BACKSPACE -> current.dropLast(1)
+        KeypadKey.DOT -> applyDot(current)
+        else -> applyDigit(current, requireNotNull(key.digit) { "非数字按键：$key" })
+    }
+
+    private fun applyDot(current: String): String = when {
+        current.contains('.') -> current
+        current.isEmpty() -> "0."
+        else -> "$current."
+    }
+
+    private fun applyDigit(current: String, digit: Int): String {
+        val dotIndex = current.indexOf('.')
+        if (dotIndex >= 0) {
+            val fraction = current.substring(dotIndex + 1)
+            return if (fraction.length >= MAX_FRACTION_DIGITS) current else current + digit
+        }
+        if (current.length >= MAX_INTEGER_DIGITS) return current
+        return when (current) {
+            "" -> digit.toString()
+            "0" -> if (digit == 0) "0" else digit.toString()
+            else -> current + digit
+        }
+    }
+}
+
+/**
+ * 「记一笔 / 编辑」表单状态。
+ */
+data class EntryFormUiState(
+    val isEditing: Boolean = false,
+    val isLoading: Boolean = true,
+    /** 保存或删除完成，界面据此关闭表单 */
+    val isFinished: Boolean = false,
+    val type: EntryType = EntryType.EXPENSE,
+    val amountInput: String = "",
+    val note: String = "",
+    val date: LocalDate = LocalDate.now(),
+    val categories: List<CategoryOption> = emptyList(),
+    val selectedCategoryId: Long? = null,
+    val errorMessage: String? = null,
+) {
+    /** 输入换算成的分数；空或非法时为 null。 */
+    val amountCents: Long? get() = Money.parseYuanToCents(amountInput)
+
+    /** 金额显示文本：没输入时显示 0.00，避免一片空白。 */
+    val amountText: String get() = amountInput.ifEmpty { "0.00" }
+
+    /**
+     * 金额提示：输入到一半（如 `12.`）不报错，确定非法时才提示。
+     */
+    val amountError: String? get() = when {
+        amountInput.isEmpty() -> null
+        amountInput.endsWith(".") -> null
+        amountCents != null -> null
+        else -> "金额要大于 0，且最多两位小数"
+    }
+
+    val canSave: Boolean get() = !isLoading && amountCents != null && selectedCategoryId != null
+}
