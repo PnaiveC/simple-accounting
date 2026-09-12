@@ -1,7 +1,7 @@
 # v1 需求细化与技术方案
 
 > 配套文档：需求主文档 [`../plan.md`](../plan.md)、任务拆分 [`v1-tasks.md`](v1-tasks.md)
-> 版本：v1 实施中（2026-09-11）：T0–T2 已提交，T3 已完成待验收
+> 版本：v1 已完成（2026-09-12）：T0–T8 已合并提交；T9 debug APK 已产出待真机检验
 > 本文承载「开发细节」，`plan.md` 只保留需求结论。
 
 ## 1. v1 功能范围与验收标准
@@ -176,6 +176,8 @@ CategoryDao(Flow) ───┘        (StateFlow)          (取依赖)        (�
 - **手势**：多选态下不再响应左滑，避免两种手势互相干扰；左滑展开后点行内其它位置先收回，再点才进入编辑。
 - **月份选择器（T6 落地）**：顶部月份同时是入口（显示为 `2026-09 ▾`）；弹窗里年份用左右箭头切换、月份用 12 格网格选择，当前月份高亮，非当月时底部多一个「回到本月」；不引入日期轮盘组件。切月时先发「读取中」状态，标题立即变新月，避免标题滞后。
 - **历史月份记账的日期归属（T6 落地）**：`defaultEntryDate(month, today)` 纯函数——看当月用今天，看历史月份用该月同一天，该月没有这一天就退到月末（3/31 看 2 月 → 2/28，闰年 → 2/29）。表单的日期行在日期不是今天时多一个「今天」快捷按钮。
+- **设置与主题（T7 落地）**：左上角齿轮打开/关闭左侧设置抽屉；主题提供「随系统 / 浅色 / 深色」三态，默认随系统，选择写入 DataStore 的 `themeMode`，重启后仍生效。
+- **CSV 导出（T8 落地）**：设置抽屉的「导出 CSV」导出**全部账目**，字段为日期、类型、分类、描述、金额；支出金额用 ASCII 负号，文本字段按 CSV 规则转义，文件带 UTF-8 BOM。导出到应用 cache 后通过 FileProvider + `ACTION_SEND` 打开系统分享面板，可直接打开、另存或分享；不申请存储权限。
 - **配色**：收入红、支出绿（保留用户偏好），但每条记录必须同时带 `+` / `−` 前缀或图标；预算阈值必须同时带进度条或百分比文字。
 - **顶部避让**：顶部栏必须用 `statusBarsPadding()` 避让系统状态栏，标题栏不得与状态栏重叠（T2 已修复）。
 - **底部预留区**（T4 落地）：首页底部固定预留 96dp，用虚线框占位显示「预算栏 · 规划栏（v1.1）」，右侧让开 FAB 的位置。目的是 v1.1 加预算栏时不必重排整页。
@@ -213,10 +215,12 @@ CategoryDao(Flow) ───┘        (StateFlow)          (取依赖)        (�
 - 镜像注意：`androidx.room:room-testing:2.8.5` 在阿里云 Google 镜像上缺失，当前测试不需要它，故未引入；将来写数据库迁移测试时需要补上（必要时把 `google()` 仓库排到镜像前面临时解决）。
 - T4 的 `androidx.datastore:datastore-preferences:1.1.1` 在阿里云镜像上可以解析，无需换源。
 - **instrumented 测试的方法名不能带空格**：D8 在 DEX < 040 下拒绝 SimpleName 含空格（`金额必须大于 0` 会让 `dexBuilderDebugAndroidTest` 直接失败）。JVM 单测无此限制。androidTest 里一律用无空格的中文反引号命名。
+- T7/T8 新增覆盖：`ThemeModeTest`（三态解析）、`EntryCsvTest`（表头、排序、金额符号、转义、缺分类兜底）、`ThemeModeStoreTest`（DataStore 写入与重启读取）、`CsvExporterTest`（BOM、文件名、FileProvider URI 与分享 Intent）、`SettingsViewModelTest`（真实 Room 数据生成 CSV）。
 
 ## 10. 构建、签名与交付
 
 - 开发构建：`./gradlew assembleDebug`，产物 `app/build/outputs/apk/debug/app-debug.apk`。
+- v1 交付副本：`app/build/outputs/apk/debug/simple-accounting-v1-0.1.0-debug.apk`（`versionName 0.1.0`，debug 签名）。
 - 真机交付：debug 签名 APK 可直接安装（手机需允许「安装未知来源应用」），交付方式二选一——`adb install -r app-debug.apk`，或把 APK 文件传给用户手动安装。
 - 正式签名：后续需要时使用本地自签名 keystore，密钥文件不入库（`.gitignore` 已排除 `*.jks` / `*.keystore`）。
 - 首次构建需要联网下载 Gradle 与 AGP 依赖，建议先配好国内 Maven 镜像；网络访问需要用户确认（参考 `novel-reading` 踩过的下载失败坑）。

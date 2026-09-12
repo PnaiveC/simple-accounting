@@ -12,6 +12,10 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE isArchived = 0 ORDER BY sortOrder ASC, id ASC")
     fun observeAll(): Flow<List<CategoryEntity>>
 
+    /** 导出历史账目时也要能查到已归档分类的名称。 */
+    @Query("SELECT * FROM categories ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAll(): List<CategoryEntity>
+
     @Query(
         """
         SELECT * FROM categories

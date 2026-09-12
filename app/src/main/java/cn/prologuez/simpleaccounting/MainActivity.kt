@@ -4,7 +4,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import cn.prologuez.simpleaccounting.ui.HomeScreen
+import cn.prologuez.simpleaccounting.domain.ThemeMode
 import cn.prologuez.simpleaccounting.ui.theme.SimpleAccountingTheme
 
 class MainActivity : ComponentActivity() {
@@ -12,7 +15,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            SimpleAccountingTheme {
+            val container = (applicationContext as SimpleAccountingApp).container
+            val themeMode by container.themeModeStore.themeMode.collectAsState(
+                initial = ThemeMode.SYSTEM,
+            )
+            SimpleAccountingTheme(themeMode = themeMode) {
                 HomeScreen()
             }
         }

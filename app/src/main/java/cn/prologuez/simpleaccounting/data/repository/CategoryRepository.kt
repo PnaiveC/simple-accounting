@@ -12,6 +12,9 @@ class CategoryRepository(
 
     fun observeAll(): Flow<List<CategoryEntity>> = categoryDao.observeAll()
 
+    /** 含已归档分类，供 CSV 导出还原历史账目的分类名。 */
+    suspend fun getAll(): List<CategoryEntity> = categoryDao.getAll()
+
     suspend fun categoriesOf(type: EntryType): List<CategoryEntity> = categoryDao.getByType(type.code)
 
     /**

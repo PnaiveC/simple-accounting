@@ -1,11 +1,8 @@
 package cn.prologuez.simpleaccounting.data.repository
 
 import android.content.Context
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import cn.prologuez.simpleaccounting.domain.EntryType
 import kotlinx.coroutines.flow.first
 
@@ -20,10 +17,6 @@ interface LastUsedCategoryStore {
 
     suspend fun set(type: EntryType, categoryId: Long)
 }
-
-private val Context.accountingPreferences: DataStore<Preferences> by preferencesDataStore(
-    name = "simple-accounting-preferences",
-)
 
 /** DataStore 实现；T7 的主题选择会复用同一个 DataStore。 */
 class DataStoreLastUsedCategoryStore(context: Context) : LastUsedCategoryStore {

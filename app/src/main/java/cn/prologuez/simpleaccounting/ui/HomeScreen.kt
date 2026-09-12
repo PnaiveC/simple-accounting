@@ -1,6 +1,5 @@
 package cn.prologuez.simpleaccounting.ui
 
-import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -31,12 +30,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -70,6 +75,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.prologuez.simpleaccounting.SimpleAccountingApp
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.MonthTotals
+import cn.prologuez.simpleaccounting.domain.ThemeMode
 import cn.prologuez.simpleaccounting.ui.theme.AppColors
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
 import cn.prologuez.simpleaccounting.ui.theme.SimpleAccountingTheme
@@ -77,7 +83,9 @@ import cn.prologuez.simpleaccounting.ui.theme.scaled
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 表单状态：-1 表示不在记一笔界面，0 表示新建，>0 表示编辑对应 id 的账目。 */
 private const val FORM_CLOSED = -1L
@@ -93,7 +101,7 @@ private const val NO_ROW = -1L
  * - 左滑一条 -> 右侧露出「编辑」（黄）/「删除」（红）
  * - 长按一条 -> 进入多选态，行右侧出现选择按钮，页面下方出现删除操作条
  *
- * 设置入口（齿轮 -> T7）尚未接线，暂时给「开发中」提示，避免点了没反应。
+ * 设置入口（齿轮 -> T7）打开侧边设置面板：主题三态与 CSV 导出（T8）。
  */
 @Composable
 fun HomeScreen(modifier: Modifier = Modifier) {
@@ -108,11 +116,21 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         ),
     )
     val state by viewModel.uiState.collectAsState()
+    val settingsViewModel: SettingsViewModel = viewModel(
+        factory = SettingsViewModel.factory(
+            themeModeStore = container.themeModeStore,
+            entryRepository = container.entryRepository,
+            categoryRepository = container.categoryRepository,
+        ),
+    )
+    val themeMode by settingsViewModel.themeMode.collectAsState()
+    val scope = rememberCoroutineScope()
 
     var formEntryId by rememberSaveable { mutableLongStateOf(FORM_CLOSED) }
     var openedRowId by rememberSaveable { mutableLongStateOf(NO_ROW) }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     var pendingDeleteIds by remember { mutableStateOf(emptyList<Long>()) }
+    var isExporting by remember { mutableStateOf(false) }
 
     if (formEntryId != FORM_CLOSED) {
         EntryFormScreen(
@@ -134,7 +152,29 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         selectedIds = selectedIds,
         openedRowId = openedRowId,
         pendingDeleteCount = pendingDeleteIds.size,
-        onSettingsClick = { context.showPlaceholderTip("设置界面将在 T7 实现") },
+        themeMode = themeMode,
+        isExporting = isExporting,
+        onThemeModeSelect = settingsViewModel::setThemeMode,
+        onExportCsv = {
+            if (!isExporting) {
+                isExporting = true
+                scope.launch {
+                    try {
+                        val csv = settingsViewModel.buildCsv()
+                        val file = withContext(Dispatchers.IO) { container.csvExporter.writeToCache(csv) }
+                        context.startActivity(container.csvExporter.shareChooser(file))
+                    } catch (error: Throwable) {
+                        Toast.makeText(
+                            context,
+                            "导出失败：${error.message ?: "未知错误"}",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } finally {
+                        isExporting = false
+                    }
+                }
+            }
+        },
         onAddClick = { formEntryId = FORM_NEW_ENTRY },
         onMonthSelect = { month ->
             viewModel.showMonth(month)
@@ -177,7 +217,10 @@ private fun HomeContent(
     selectedIds: Set<Long>,
     openedRowId: Long,
     pendingDeleteCount: Int,
-    onSettingsClick: () -> Unit,
+    themeMode: ThemeMode,
+    isExporting: Boolean,
+    onThemeModeSelect: (ThemeMode) -> Unit,
+    onExportCsv: () -> Unit,
     onAddClick: () -> Unit,
     onMonthSelect: (YearMonth) -> Unit,
     onRowClick: (Long) -> Unit,
@@ -192,66 +235,90 @@ private fun HomeContent(
 ) {
     val selectionMode = selectedIds.isNotEmpty()
     var showMonthPicker by remember { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            HomeTopBar(
-                month = formatMonthLabel(state.month),
-                onMonthClick = { showMonthPicker = true },
-                onSettingsClick = onSettingsClick,
-            )
-        },
-        floatingActionButton = {
-            // 多选态下不需要「记一笔」，先藏起来，避免和下方删除操作条抢注意力
-            if (!selectionMode) {
-                FloatingActionButton(onClick = onAddClick) {
-                    Text(text = "＋", style = MaterialTheme.typography.headlineSmall)
-                }
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.width(SETTINGS_DRAWER_WIDTH)) {
+                SettingsPanel(
+                    themeMode = themeMode,
+                    isExporting = isExporting,
+                    onThemeModeSelect = onThemeModeSelect,
+                    onExportCsv = onExportCsv,
+                )
             }
         },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            MonthSummary(totals = state.totals)
-            HorizontalDivider(modifier = Modifier.padding(top = 12.dp.scaled()))
-
-            // 中间区域吃掉剩余高度：底部预留区 / 删除操作条因此始终贴底
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp),
-            ) {
-                // 首次读取期间留白，避免先闪一下「本月还没有账目」
-                if (!state.isLoading) {
-                    if (state.isEmpty) {
-                        EmptyHint(monthLabel = formatMonthLabel(state.month))
-                    } else {
-                        EntryList(
-                            rows = state.rows,
-                            selectedIds = selectedIds,
-                            openedRowId = openedRowId,
-                            onRowClick = onRowClick,
-                            onRowLongPress = onRowLongPress,
-                            onRowOpenChange = onRowOpenChange,
-                            onRowDelete = onRowDelete,
-                        )
+    ) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            topBar = {
+                HomeTopBar(
+                    month = formatMonthLabel(state.month),
+                    onMonthClick = { showMonthPicker = true },
+                    onSettingsClick = {
+                        scope.launch {
+                            if (drawerState.currentValue == DrawerValue.Open) {
+                                drawerState.close()
+                            } else {
+                                drawerState.open()
+                            }
+                        }
+                    },
+                )
+            },
+            floatingActionButton = {
+                // 多选态下不需要「记一笔」，先藏起来，避免和下方删除操作条抢注意力
+                if (!selectionMode) {
+                    FloatingActionButton(onClick = onAddClick) {
+                        Text(text = "＋", style = MaterialTheme.typography.headlineSmall)
                     }
                 }
-            }
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                MonthSummary(totals = state.totals)
+                HorizontalDivider(modifier = Modifier.padding(top = 12.dp.scaled()))
 
-            if (selectionMode) {
-                SelectionActionBar(
-                    count = selectedIds.size,
-                    onDelete = onSelectionDelete,
-                    onCancel = onSelectionCancel,
-                )
-            } else {
-                ReservedBottomArea()
+                // 中间区域吃掉剩余高度：底部预留区 / 删除操作条因此始终贴底
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 16.dp),
+                ) {
+                    // 首次读取期间留白，避免先闪一下「本月还没有账目」
+                    if (!state.isLoading) {
+                        if (state.isEmpty) {
+                            EmptyHint(monthLabel = formatMonthLabel(state.month))
+                        } else {
+                            EntryList(
+                                rows = state.rows,
+                                selectedIds = selectedIds,
+                                openedRowId = openedRowId,
+                                onRowClick = onRowClick,
+                                onRowLongPress = onRowLongPress,
+                                onRowOpenChange = onRowOpenChange,
+                                onRowDelete = onRowDelete,
+                            )
+                        }
+                    }
+                }
+
+                if (selectionMode) {
+                    SelectionActionBar(
+                        count = selectedIds.size,
+                        onDelete = onSelectionDelete,
+                        onCancel = onSelectionCancel,
+                    )
+                } else {
+                    ReservedBottomArea()
+                }
             }
         }
     }
@@ -320,7 +387,11 @@ private fun HomeTopBar(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .size(48.dp.scaled())
-                    .clickable(onClick = onSettingsClick),
+                    .clickable(
+                        onClickLabel = "设置",
+                        role = Role.Button,
+                        onClick = onSettingsClick,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(text = "⚙", style = MaterialTheme.typography.titleLarge)
@@ -784,6 +855,104 @@ private fun MonthCell(
     }
 }
 
+/**
+ * 侧边设置面板（T7/T8）：v1 只放主题三态与 CSV 导出。
+ */
+@Composable
+private fun SettingsPanel(
+    themeMode: ThemeMode,
+    isExporting: Boolean,
+    onThemeModeSelect: (ThemeMode) -> Unit,
+    onExportCsv: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp.scaled(), vertical = 20.dp.scaled()),
+    ) {
+        Text(text = "设置", style = MaterialTheme.typography.headlineSmall)
+        Spacer(modifier = Modifier.height(24.dp.scaled()))
+        Text(
+            text = "主题",
+            style = MaterialTheme.typography.labelLarge,
+            color = LocalAppColors.current.secondaryText,
+        )
+        Spacer(modifier = Modifier.height(8.dp.scaled()))
+        ThemeModeOption(
+            label = "随系统",
+            description = "跟随手机的深浅色设置",
+            mode = ThemeMode.SYSTEM,
+            selected = themeMode == ThemeMode.SYSTEM,
+            onSelect = onThemeModeSelect,
+        )
+        ThemeModeOption(
+            label = "浅色",
+            description = "始终使用浅色界面",
+            mode = ThemeMode.LIGHT,
+            selected = themeMode == ThemeMode.LIGHT,
+            onSelect = onThemeModeSelect,
+        )
+        ThemeModeOption(
+            label = "深色",
+            description = "始终使用深色界面",
+            mode = ThemeMode.DARK,
+            selected = themeMode == ThemeMode.DARK,
+            onSelect = onThemeModeSelect,
+        )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 20.dp.scaled()))
+        Text(
+            text = "数据",
+            style = MaterialTheme.typography.labelLarge,
+            color = LocalAppColors.current.secondaryText,
+        )
+        Spacer(modifier = Modifier.height(8.dp.scaled()))
+        Text(
+            text = "导出全部账目为 CSV，包含日期、类型、分类、描述、金额；导出后可直接分享或保存。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalAppColors.current.secondaryText,
+        )
+        Spacer(modifier = Modifier.height(16.dp.scaled()))
+        Button(
+            onClick = onExportCsv,
+            enabled = !isExporting,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = if (isExporting) "正在导出…" else "导出 CSV")
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeOption(
+    label: String,
+    description: String,
+    mode: ThemeMode,
+    selected: Boolean,
+    onSelect: (ThemeMode) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onSelect(mode) }
+            .padding(vertical = 6.dp.scaled()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = { onSelect(mode) },
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalAppColors.current.secondaryText,
+            )
+        }
+    }
+}
+
 @Composable
 private fun EmptyHint(monthLabel: String) {
     Text(
@@ -853,6 +1022,9 @@ private fun EntryType.amountColor(appColors: AppColors): Color = when (this) {
 
 private val RESERVED_BOTTOM_HEIGHT = 96.dp
 
+/** 侧边设置面板宽度。 */
+private val SETTINGS_DRAWER_WIDTH = 300.dp
+
 /** 左滑露出的删除按钮宽度：只放一个按钮，做窄一点，避免一整块大红影响观感。 */
 private val ACTION_WIDTH = 56.dp
 
@@ -861,11 +1033,6 @@ private const val ACTION_COUNT = 1
 
 private const val MONTHS_IN_YEAR = 12
 private const val MONTH_GRID_COLUMNS = 3
-
-/** 临时提示：正式功能接入后（T7）删除。 */
-private fun Context.showPlaceholderTip(message: String) {
-    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-}
 
 @Preview(showBackground = true)
 @Composable
@@ -905,7 +1072,10 @@ private fun HomeContentPreview() {
             selectedIds = emptySet(),
             openedRowId = NO_ROW,
             pendingDeleteCount = 0,
-            onSettingsClick = {},
+            themeMode = ThemeMode.SYSTEM,
+            isExporting = false,
+            onThemeModeSelect = {},
+            onExportCsv = {},
             onAddClick = {},
             onMonthSelect = {},
             onRowClick = {},

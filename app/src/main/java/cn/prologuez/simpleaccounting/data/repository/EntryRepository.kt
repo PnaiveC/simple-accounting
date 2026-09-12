@@ -26,6 +26,9 @@ class EntryRepository(
 
     suspend fun getById(id: Long): EntryEntity? = entryDao.getById(id)
 
+    /** 全部账目，按时间正序；CSV 备份使用。 */
+    suspend fun getAll(): List<EntryEntity> = entryDao.getAll()
+
     /**
      * 新增一条账目。金额必须为正数（单位：分），方向由 [type] 决定。
      *

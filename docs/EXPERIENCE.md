@@ -1,12 +1,12 @@
 # EXPERIENCE.md（simple-accounting）
 
 > 本文档供后续参与 **simple-accounting** 项目的 agent 参考，沉淀规划阶段的决策、踩过的坑与交接要点。
-> 最近更新：2026-09-12（T0–T6 已提交，T7 起未开工）
+> 最近更新：2026-09-12（T0–T8 已完成并合并提交，T9 debug APK 已产出待真机检验）
 
 ## 1. 项目现状速览
 
 - 项目目录：`simple-accounting`（**独立 git 仓库**，放在容器目录 `ai-power` 下）
-- 状态：开发中，里程碑 M1 已完成（T0–T2 已提交），T3 完成待验收
+- 状态：v1 开发完成并合并提交；T9 已产出 debug APK（0.1.0），等待真机使用反馈
 - 目标：安卓手机记账工具，记录日常收支并帮助用户警惕财富的不知不觉流失
 - 技术栈：Kotlin + Jetpack Compose + Room + DataStore，Material 3
 - 构建参数：minSdk 26、compileSdk / targetSdk 36、JDK 21（Zulu）
@@ -76,6 +76,8 @@
 | T4+T5 记一笔/编辑删除 | 表单状态与按键规则（`AmountInput`）、`EntryFormViewModel`、`EntryFormScreen`（自绘键盘 + DatePicker + 删除二次确认）、DataStore 记住上次分类、首页底部预留区 | JVM 单测 40 项 + 模拟器 instrumented 测试 18 项 + 真实点击跑通新增/编辑 + 三档字体共 9 张截图 |
 | T5 交互调整 | 间距随字体缩放、编辑/删除改为列表左滑与长按多选、删除确认弹窗改版、修表单复用 bug | JVM 单测 45 项 + 模拟器 instrumented 测试 24 项 + 左滑/多选/弹窗截图 + 三档字体首页截图 |
 | T6 月份切换 | 月份选择器（年份箭头 + 12 月网格）、切月联动、历史月份记账的默认日期与「今天」快捷、左滑只保留删除 | JVM 单测 47 项 + 模拟器 instrumented 测试 29 项 + 切月/历史月记账截图 |
+| T7+T8 设置主题与 CSV 导出 | 齿轮侧边设置面板、主题三态持久化、导出全部账目 CSV 并可打开/分享 | JVM 单测 54 项 + 模拟器 instrumented 测试 34 项 + 模拟器 ADB 验证抽屉/重启持久化/导出内容 |
+| T9 v1 交付 | debug APK（0.1.0）产出与真机安装说明 | `assembleDebug` 成功 + `app/build/outputs/apk/debug/simple-accounting-v1-0.1.0-debug.apk` |
 
 ### 新踩到的坑（T2）
 
@@ -121,6 +123,12 @@
 - **字体三档不用每个任务都跑**（用户明确要求）：间距/字号类改动已经稳定，逐任务跑三档截图很费时间；统一留到最终验收（T9）一次做完。日常跑单元测试 + 模拟器测试 + 重要界面截图即可。
 - **月份切换要有「先改标题」**：`flatMapLatest` 换月到数据回来之间有一小段空档，若直接沿用旧状态，标题会滞后于用户操作。用 `onStart { emit(loading(month)) }` 先把新月份和「读取中」发出去。
 - **跨月记账的默认日期不能直接用今天**：看 2026-08 时记一笔，日期必须是 8 月的某一天，否则记完看不到。用纯函数 `defaultEntryDate()` 处理，并顺手解决「3 月 31 日看 2 月」这类越界。
+
+### 经验补充（T7+T8）
+
+- **同一 DataStore 文件只能有一个 `preferencesDataStore` 委托**：主题与「上次分类」都写 `simple-accounting-preferences`，把委托抽到 `AccountingPreferences.kt` 的 `internal` 顶层属性共享，避免“multiple DataStores active for the same file”崩溃。
+- **导出文件放 cache + FileProvider 分享**：无需申请存储权限；写文件时加 UTF-8 BOM，Windows Excel 打开中文不乱码。`ACTION_SEND` + `text/csv` 打开系统分享面板，文件管理器/网盘/邮件都能读取。
+- **androidTest 方法名不能带空格（再次命中）**：`BOM`、`Intent` 这种拉丁词两边也别留空格，否则 `dexBuilderDebugAndroidTest` 会被 D8 拒绝。
 
 ## 7. 省时间与省 token 的协作约定（2026-09-12 实测）
 

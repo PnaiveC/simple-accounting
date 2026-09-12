@@ -32,6 +32,10 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE id = :id")
     suspend fun getById(id: Long): EntryEntity?
 
+    /** CSV 导出（T8）要按时间顺序备份全部账目。 */
+    @Query("SELECT * FROM entries ORDER BY occurredOn ASC, createdAt ASC, id ASC")
+    suspend fun getAll(): List<EntryEntity>
+
     @Insert
     suspend fun insert(entry: EntryEntity): Long
 

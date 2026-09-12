@@ -2,7 +2,7 @@
 
 安卓手机记账工具：记录日常收支，看清钱花在哪里，警惕财富在不知不觉中流失。
 
-> 状态：**仅完成规划，尚未开始编码**
+> 状态：**v1 已完成并合并提交；debug APK 已产出（0.1.0），待真机使用反馈**
 
 ## 文档
 
@@ -19,7 +19,7 @@
 ## 开发与验收流程
 
 1. 在本机编码
-2. 在 Android 模拟器（AVD `Medium_Phone_API_36.1`）运行验证，截图/录屏给用户查看
+2. 在 Android 模拟器（AVD `Medium_Phone_API_36.1`）安装最新版并保留演示数据，用户直接点开查看；必须截图时再截相关区域
 3. 导出 APK 供用户在真机安装检验
 4. 用户确认后提交 git（一次提交只做一件事）
 
@@ -34,3 +34,7 @@ JDK 21（Zulu）、Android SDK（`android-36`、build-tools 36.1.0、platform-to
 查看历史账目、记一笔、编辑/删除、切换月份、主题切换（深色/浅色/随系统）、本地持久化 + CSV 导出。
 
 预算栏、规划栏、周预算分配、觉察式对比不在 v1。
+
+## 交付 APK
+
+debug 签名 APK：`app/build/outputs/apk/debug/simple-accounting-v1-0.1.0-debug.apk`。真机安装时需允许「安装未知来源应用」，也可以执行 `adb install -r <apk 路径>`。

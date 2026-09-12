@@ -7,18 +7,21 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import cn.prologuez.simpleaccounting.domain.ThemeMode
+import cn.prologuez.simpleaccounting.domain.resolveDarkTheme
 
 private val LightColorScheme = lightColorScheme()
 private val DarkColorScheme = darkColorScheme()
 
 /**
- * 主题入口。v1 先跟随系统深浅色；T7 会接入用户选择（深色 / 浅色 / 随系统）。
+ * 主题入口。默认随系统，用户在设置面板里选择浅色/深色后由 MainActivity 传入。
  */
 @Composable
 fun SimpleAccountingTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     content: @Composable () -> Unit,
 ) {
+    val darkTheme = resolveDarkTheme(themeMode, isSystemInDarkTheme())
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val appColors = if (darkTheme) DarkAppColors else LightAppColors
     val appSpacing = AppSpacing(scale = spacingScaleForFontScale(LocalDensity.current.fontScale))
