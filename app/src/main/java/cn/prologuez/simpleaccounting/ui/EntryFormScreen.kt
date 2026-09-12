@@ -67,6 +67,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun EntryFormScreen(
     entryId: Long?,
+    defaultDate: LocalDate,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,7 +86,7 @@ fun EntryFormScreen(
     val state by viewModel.state.collectAsState()
 
     // 每次进入表单都重置一次；表单离开组合后被重新打开时这段会再跑一遍
-    LaunchedEffect(entryId) { viewModel.open(entryId) }
+    LaunchedEffect(entryId, defaultDate) { viewModel.open(entryId, defaultDate) }
 
     LaunchedEffect(state.isFinished) {
         if (state.isFinished) onClose()
@@ -99,6 +100,7 @@ fun EntryFormScreen(
         onCategorySelect = viewModel::onCategorySelect,
         onNoteChange = viewModel::onNoteChange,
         onDateChange = viewModel::onDateChange,
+        onToday = viewModel::onToday,
         onSave = viewModel::onSave,
         onClose = onClose,
         modifier = modifier,
@@ -113,6 +115,7 @@ private fun EntryFormContent(
     onCategorySelect: (Long) -> Unit,
     onNoteChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
+    onToday: () -> Unit,
     onSave: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -153,11 +156,18 @@ private fun EntryFormContent(
                 )
 
                 SectionLabel(text = "日期", modifier = Modifier.padding(top = 16.dp.scaled()))
-                OutlinedButton(
-                    onClick = { showDatePicker = true },
+                Row(
                     modifier = Modifier.padding(top = 8.dp.scaled()),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(text = formatFullDateLabel(state.date))
+                    OutlinedButton(onClick = { showDatePicker = true }) {
+                        Text(text = formatFullDateLabel(state.date))
+                    }
+                    // 看历史月份记账时日期会落在那个月，用「今天」一键切回
+                    if (state.date != state.today) {
+                        Spacer(modifier = Modifier.width(8.dp.scaled()))
+                        TextButton(onClick = onToday) { Text("今天") }
+                    }
                 }
 
                 if (state.errorMessage != null) {
@@ -515,6 +525,7 @@ private fun EntryFormPreview() {
             onCategorySelect = {},
             onNoteChange = {},
             onDateChange = {},
+            onToday = {},
             onSave = {},
             onClose = {},
         )

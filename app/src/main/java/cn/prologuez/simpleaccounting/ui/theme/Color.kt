@@ -18,8 +18,6 @@ data class AppColors(
     val budgetWarning: Color,
     /** 预算不足 10% 时的告警色 */
     val budgetDanger: Color,
-    /** 列表左滑露出的「编辑」按钮底色 */
-    val editAction: Color,
     /** 列表左滑露出的「删除」按钮底色 */
     val deleteAction: Color,
     /** 次要文字（空态提示等） */
@@ -31,7 +29,6 @@ val LightAppColors = AppColors(
     expense = Color(0xFF2E7D32),
     budgetWarning = Color(0xFFB26A00),
     budgetDanger = Color(0xFFB3261E),
-    editAction = Color(0xFFF9A825),
     deleteAction = Color(0xFFC62828),
     secondaryText = Color(0xFF5F6368),
 )
@@ -41,7 +38,6 @@ val DarkAppColors = AppColors(
     expense = Color(0xFFA5D6A7),
     budgetWarning = Color(0xFFFFB74D),
     budgetDanger = Color(0xFFF2B8B5),
-    editAction = Color(0xFFB28704),
     deleteAction = Color(0xFFC62828),
     secondaryText = Color(0xFFB0B4BA),
 )

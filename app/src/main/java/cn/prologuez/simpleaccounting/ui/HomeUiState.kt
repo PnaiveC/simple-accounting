@@ -62,6 +62,19 @@ fun toggleSelection(selected: Set<Long>, id: Long): Set<Long> =
     if (id in selected) selected - id else selected + id
 
 /**
+ * 新增账目时的默认日期。
+ *
+ * 看当月就用今天；看历史月份时落回该月的「同一天」，
+ * 该月没有这一天（例如 31 号看 2 月）就退到月末，避免报错或跳到别的月份。
+ */
+fun defaultEntryDate(month: YearMonth, today: LocalDate): LocalDate =
+    if (YearMonth.from(today) == month) {
+        today
+    } else {
+        month.atDay(minOf(today.dayOfMonth, month.lengthOfMonth()))
+    }
+
+/**
  * 把某个月的账目与分类名映射成界面状态。纯函数，便于单测。
  *
  * 排序：日期倒序；同一天按 id 倒序（后录入的排在上面）。

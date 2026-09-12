@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -29,7 +30,7 @@ class HomeViewModel(
     today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
-    /** T6 会在这里接入月份切换，现在固定为当月。 */
+    /** 当前查看的月份，由界面顶部的月份选择器切换。 */
     private val currentMonth = MutableStateFlow(YearMonth.from(today()))
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -45,6 +46,8 @@ class HomeViewModel(
                     categoryNames = categories.associate { it.id to it.name },
                 )
             }
+                // 切换月份时先把标题改成新月，数据到了再填列表，避免标题滞后
+                .onStart { emit(HomeUiState.loading(month)) }
         }
         .stateIn(
             scope = viewModelScope,
@@ -61,6 +64,11 @@ class HomeViewModel(
     fun deleteEntries(entryIds: List<Long>) {
         if (entryIds.isEmpty()) return
         viewModelScope.launch { entryRepository.delete(entryIds) }
+    }
+
+    /** 切换月份（T6）。列表与合计由上面的 Flow 自动跟着变。 */
+    fun showMonth(month: YearMonth) {
+        currentMonth.value = month
     }
 
     companion object {

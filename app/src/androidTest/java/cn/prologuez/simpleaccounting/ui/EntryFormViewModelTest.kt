@@ -129,6 +129,25 @@ class EntryFormViewModelTest {
         assertEquals(entertainmentId, reopened.selectedCategoryId)
     }
 
+    @Test
+    fun `看历史月份时新增，日期默认落在那个月`() = runBlocking {
+        viewModel.open(null, defaultDate = LocalDate.of(2026, 8, 11))
+        val state = awaitState { !it.isLoading }
+
+        assertEquals(LocalDate.of(2026, 8, 11), state.date)
+        assertEquals(today, state.today)
+    }
+
+    @Test
+    fun `今天按钮把日期切回今天`() = runBlocking {
+        viewModel.open(null, defaultDate = LocalDate.of(2026, 8, 11))
+        awaitState { !it.isLoading }
+
+        viewModel.onToday()
+
+        assertEquals(today, viewModel.state.value.date)
+    }
+
     private suspend fun categoryIdOf(name: String): Long =
         categoryRepository.categoriesOf(EntryType.EXPENSE)
             .first { it.name == name }

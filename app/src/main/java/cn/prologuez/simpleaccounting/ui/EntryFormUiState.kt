@@ -80,6 +80,8 @@ data class EntryFormUiState(
     val amountInput: String = "",
     val note: String = "",
     val date: LocalDate = LocalDate.now(),
+    /** 打开表单那天的日期，用于「今天」按钮与判断当前日期是否不是今天 */
+    val today: LocalDate = LocalDate.now(),
     val categories: List<CategoryOption> = emptyList(),
     val selectedCategoryId: Long? = null,
     val errorMessage: String? = null,

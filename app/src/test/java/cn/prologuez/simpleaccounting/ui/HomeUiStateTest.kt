@@ -97,6 +97,27 @@ class HomeUiStateTest {
         assertEquals("−0.05", state.totals.expenseText())
     }
 
+    @Test
+    fun `新增账目的默认日期：当月用今天，历史月份用同一天`() {
+        val today = LocalDate.of(2026, 9, 11)
+
+        assertEquals(today, defaultEntryDate(YearMonth.of(2026, 9), today))
+        assertEquals(LocalDate.of(2026, 8, 11), defaultEntryDate(YearMonth.of(2026, 8), today))
+        assertEquals(LocalDate.of(2025, 12, 11), defaultEntryDate(YearMonth.of(2025, 12), today))
+    }
+
+    @Test
+    fun `查看的月份没有这一天时退到月末`() {
+        val endOfMarch = LocalDate.of(2026, 3, 31)
+
+        assertEquals(LocalDate.of(2026, 2, 28), defaultEntryDate(YearMonth.of(2026, 2), endOfMarch))
+        // 闰年 2 月是 29 天
+        assertEquals(
+            LocalDate.of(2028, 2, 29),
+            defaultEntryDate(YearMonth.of(2028, 2), LocalDate.of(2028, 3, 31)),
+        )
+    }
+
     private fun record(
         id: Long,
         type: EntryType = EntryType.EXPENSE,

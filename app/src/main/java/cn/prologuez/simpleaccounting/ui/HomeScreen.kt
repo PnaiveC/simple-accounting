@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,6 +117,8 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     if (formEntryId != FORM_CLOSED) {
         EntryFormScreen(
             entryId = formEntryId.takeIf { it != FORM_NEW_ENTRY },
+            // 看历史月份时记一笔，日期默认落在那个月（plan.md 的月份切换规则）
+            defaultDate = defaultEntryDate(state.month, LocalDate.now()),
             onClose = { formEntryId = FORM_CLOSED },
             modifier = modifier,
         )
@@ -132,6 +136,11 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         pendingDeleteCount = pendingDeleteIds.size,
         onSettingsClick = { context.showPlaceholderTip("设置界面将在 T7 实现") },
         onAddClick = { formEntryId = FORM_NEW_ENTRY },
+        onMonthSelect = { month ->
+            viewModel.showMonth(month)
+            openedRowId = NO_ROW
+            selectedIds = emptySet()
+        },
         onRowClick = { id ->
             if (selectedIds.isNotEmpty()) {
                 selectedIds = toggleSelection(selectedIds, id)
@@ -145,10 +154,6 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             selectedIds = toggleSelection(selectedIds, id)
         },
         onRowOpenChange = { id, open -> openedRowId = if (open) id else NO_ROW },
-        onRowEdit = { id ->
-            openedRowId = NO_ROW
-            formEntryId = id
-        },
         onRowDelete = { id ->
             openedRowId = NO_ROW
             pendingDeleteIds = listOf(id)
@@ -174,10 +179,10 @@ private fun HomeContent(
     pendingDeleteCount: Int,
     onSettingsClick: () -> Unit,
     onAddClick: () -> Unit,
+    onMonthSelect: (YearMonth) -> Unit,
     onRowClick: (Long) -> Unit,
     onRowLongPress: (Long) -> Unit,
     onRowOpenChange: (Long, Boolean) -> Unit,
-    onRowEdit: (Long) -> Unit,
     onRowDelete: (Long) -> Unit,
     onSelectionDelete: () -> Unit,
     onSelectionCancel: () -> Unit,
@@ -186,12 +191,14 @@ private fun HomeContent(
     modifier: Modifier = Modifier,
 ) {
     val selectionMode = selectedIds.isNotEmpty()
+    var showMonthPicker by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             HomeTopBar(
                 month = formatMonthLabel(state.month),
+                onMonthClick = { showMonthPicker = true },
                 onSettingsClick = onSettingsClick,
             )
         },
@@ -222,7 +229,7 @@ private fun HomeContent(
                 // 首次读取期间留白，避免先闪一下「本月还没有账目」
                 if (!state.isLoading) {
                     if (state.isEmpty) {
-                        EmptyHint()
+                        EmptyHint(monthLabel = formatMonthLabel(state.month))
                     } else {
                         EntryList(
                             rows = state.rows,
@@ -231,7 +238,6 @@ private fun HomeContent(
                             onRowClick = onRowClick,
                             onRowLongPress = onRowLongPress,
                             onRowOpenChange = onRowOpenChange,
-                            onRowEdit = onRowEdit,
                             onRowDelete = onRowDelete,
                         )
                     }
@@ -261,6 +267,18 @@ private fun HomeContent(
             onDismiss = onDeleteDismiss,
         )
     }
+
+    if (showMonthPicker) {
+        MonthPickerDialog(
+            current = state.month,
+            thisMonth = YearMonth.now(),
+            onSelect = {
+                onMonthSelect(it)
+                showMonthPicker = false
+            },
+            onDismiss = { showMonthPicker = false },
+        )
+    }
 }
 
 /**
@@ -271,6 +289,7 @@ private fun HomeContent(
 @Composable
 private fun HomeTopBar(
     month: String,
+    onMonthClick: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
     Column {
@@ -280,11 +299,23 @@ private fun HomeTopBar(
                 .statusBarsPadding()
                 .height(56.dp.scaled()),
         ) {
-            Text(
-                text = month,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.align(Alignment.Center),
-            )
+            // 月份是「选择月份」的入口，点开是年份 + 月份选择器
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onMonthClick)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = month, style = MaterialTheme.typography.titleLarge)
+                Spacer(modifier = Modifier.width(4.dp.scaled()))
+                Text(
+                    text = "▾",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = LocalAppColors.current.secondaryText,
+                )
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -350,7 +381,6 @@ private fun EntryList(
     onRowClick: (Long) -> Unit,
     onRowLongPress: (Long) -> Unit,
     onRowOpenChange: (Long, Boolean) -> Unit,
-    onRowEdit: (Long) -> Unit,
     onRowDelete: (Long) -> Unit,
 ) {
     val selectionMode = selectedIds.isNotEmpty()
@@ -369,7 +399,6 @@ private fun EntryList(
                 onOpenChange = { open -> onRowOpenChange(row.id, open) },
                 onClick = { onRowClick(row.id) },
                 onLongPress = { onRowLongPress(row.id) },
-                onEdit = { onRowEdit(row.id) },
                 onDelete = { onRowDelete(row.id) },
             )
         }
@@ -393,7 +422,6 @@ private fun EntryRowItem(
     onOpenChange: (Boolean) -> Unit,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
-    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val appColors = LocalAppColors.current
@@ -409,17 +437,11 @@ private fun EntryRowItem(
     }
 
     Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
-        // 底层：左滑后露出的两个动作
+        // 底层：左滑后露出的删除动作（编辑直接点单元格进入，不再重复放一个按钮）
         Row(
             modifier = Modifier.matchParentSize(),
             horizontalArrangement = Arrangement.End,
         ) {
-            SwipeActionButton(
-                label = "编辑",
-                background = appColors.editAction,
-                width = actionWidth,
-                onClick = onEdit,
-            )
             SwipeActionButton(
                 label = "删除",
                 background = appColors.deleteAction,
@@ -514,15 +536,23 @@ private fun SwipeActionButton(
         modifier = Modifier
             .fillMaxHeight()
             .width(width)
-            .background(background)
-            .clickable(onClick = onClick),
+            .padding(vertical = 6.dp.scaled()),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = Color.White,
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(8.dp))
+                .background(background)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+            )
+        }
     }
 }
 
@@ -633,9 +663,131 @@ private fun DeleteConfirmDialog(
 }
 
 @Composable
-private fun EmptyHint() {
+private fun MonthPickerDialog(
+    current: YearMonth,
+    thisMonth: YearMonth,
+    onSelect: (YearMonth) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var year by remember(current.year) { mutableIntStateOf(current.year) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "选择月份",
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 年份用左右箭头切换，月份用 3 列网格；不引入日期轮盘组件
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    YearStepButton(label = "‹", onClick = { year -= 1 })
+                    Text(
+                        text = "$year",
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    YearStepButton(label = "›", onClick = { year += 1 })
+                }
+                Spacer(modifier = Modifier.height(8.dp.scaled()))
+                (1..MONTHS_IN_YEAR).chunked(MONTH_GRID_COLUMNS).forEach { rowMonths ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        rowMonths.forEach { monthValue ->
+                            MonthCell(
+                                label = "${monthValue}月",
+                                selected = year == current.year && monthValue == current.monthValue,
+                                isThisMonth = year == thisMonth.year && monthValue == thisMonth.monthValue,
+                                onClick = { onSelect(YearMonth.of(year, monthValue)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (current != thisMonth) {
+                    TextButton(onClick = { onSelect(thisMonth) }) { Text("回到本月") }
+                } else {
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun YearStepButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp.scaled())
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun MonthCell(
+    label: String,
+    selected: Boolean,
+    isThisMonth: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .padding(4.dp.scaled())
+            .height(44.dp.scaled())
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (isThisMonth) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                shape = RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
+    }
+}
+
+@Composable
+private fun EmptyHint(monthLabel: String) {
     Text(
-        text = "本月还没有账目，点右下角「＋」记一笔",
+        text = "$monthLabel 还没有账目，点右下角「＋」记一笔",
         style = MaterialTheme.typography.bodyMedium,
         color = LocalAppColors.current.secondaryText,
         modifier = Modifier.padding(top = 24.dp.scaled()),
@@ -700,10 +852,15 @@ private fun EntryType.amountColor(appColors: AppColors): Color = when (this) {
 }
 
 private val RESERVED_BOTTOM_HEIGHT = 96.dp
-private val ACTION_WIDTH = 72.dp
 
-/** 左滑露出的按钮个数：编辑 + 删除。 */
-private const val ACTION_COUNT = 2
+/** 左滑露出的删除按钮宽度：只放一个按钮，做窄一点，避免一整块大红影响观感。 */
+private val ACTION_WIDTH = 56.dp
+
+/** 左滑露出的按钮个数。 */
+private const val ACTION_COUNT = 1
+
+private const val MONTHS_IN_YEAR = 12
+private const val MONTH_GRID_COLUMNS = 3
 
 /** 临时提示：正式功能接入后（T7）删除。 */
 private fun Context.showPlaceholderTip(message: String) {
@@ -750,10 +907,10 @@ private fun HomeContentPreview() {
             pendingDeleteCount = 0,
             onSettingsClick = {},
             onAddClick = {},
+            onMonthSelect = {},
             onRowClick = {},
             onRowLongPress = {},
             onRowOpenChange = { _, _ -> },
-            onRowEdit = {},
             onRowDelete = {},
             onSelectionDelete = {},
             onSelectionCancel = {},

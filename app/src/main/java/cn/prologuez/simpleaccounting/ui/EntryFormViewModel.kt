@@ -40,14 +40,20 @@ class EntryFormViewModel(
     private var entryId: Long? = null
 
     /**
-     * 打开表单。[targetEntryId] 为 null 表示新增，否则编辑对应账目。
+     * 打开表单。
+     *
+     * @param targetEntryId null 表示新增，否则编辑对应账目
+     * @param defaultDate 新增时的默认日期；查看历史月份时由首页传入该月日期，
+     *        编辑已有账目时忽略（以账目本身的日期为准）
      */
-    fun open(targetEntryId: Long?) {
+    fun open(targetEntryId: Long?, defaultDate: LocalDate = today()) {
         entryId = targetEntryId
+        val now = today()
         _state.value = EntryFormUiState(
             isEditing = targetEntryId != null,
             isLoading = true,
-            date = today(),
+            date = if (targetEntryId == null) defaultDate else now,
+            today = now,
         )
         viewModelScope.launch { load() }
     }
@@ -111,6 +117,11 @@ class EntryFormViewModel(
 
     fun onDateChange(date: LocalDate) {
         _state.update { it.copy(date = date) }
+    }
+
+    /** 「今天」快捷切换。 */
+    fun onToday() {
+        _state.update { it.copy(date = it.today) }
     }
 
     fun onSave() {
