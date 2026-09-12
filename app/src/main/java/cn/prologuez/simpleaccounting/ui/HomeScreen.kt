@@ -2,43 +2,67 @@ package cn.prologuez.simpleaccounting.ui
 
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.prologuez.simpleaccounting.SimpleAccountingApp
@@ -47,15 +71,25 @@ import cn.prologuez.simpleaccounting.domain.MonthTotals
 import cn.prologuez.simpleaccounting.ui.theme.AppColors
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
 import cn.prologuez.simpleaccounting.ui.theme.SimpleAccountingTheme
+import cn.prologuez.simpleaccounting.ui.theme.scaled
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** 表单状态：-1 表示不在记一笔界面，0 表示新建，>0 表示编辑对应 id 的账目。 */
 private const val FORM_CLOSED = -1L
 private const val FORM_NEW_ENTRY = 0L
 
+/** 没有展开任何一条的左滑操作。 */
+private const val NO_ROW = -1L
+
 /**
  * 有状态入口：当月列表与合计取自 [HomeViewModel]，数据来自本地数据库。
+ *
+ * 列表交互（见 plan.md）：
+ * - 左滑一条 -> 右侧露出「编辑」（黄）/「删除」（红）
+ * - 长按一条 -> 进入多选态，行右侧出现选择按钮，页面下方出现删除操作条
  *
  * 设置入口（齿轮 -> T7）尚未接线，暂时给「开发中」提示，避免点了没反应。
  */
@@ -74,6 +108,9 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     val state by viewModel.uiState.collectAsState()
 
     var formEntryId by rememberSaveable { mutableLongStateOf(FORM_CLOSED) }
+    var openedRowId by rememberSaveable { mutableLongStateOf(NO_ROW) }
+    var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+    var pendingDeleteIds by remember { mutableStateOf(emptyList<Long>()) }
 
     if (formEntryId != FORM_CLOSED) {
         EntryFormScreen(
@@ -84,24 +121,72 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         return
     }
 
+    if (selectedIds.isNotEmpty()) {
+        BackHandler { selectedIds = emptySet() }
+    }
+
     HomeContent(
         state = state,
+        selectedIds = selectedIds,
+        openedRowId = openedRowId,
+        pendingDeleteCount = pendingDeleteIds.size,
         onSettingsClick = { context.showPlaceholderTip("设置界面将在 T7 实现") },
         onAddClick = { formEntryId = FORM_NEW_ENTRY },
-        onEntryClick = { formEntryId = it },
+        onRowClick = { id ->
+            if (selectedIds.isNotEmpty()) {
+                selectedIds = toggleSelection(selectedIds, id)
+            } else {
+                openedRowId = NO_ROW
+                formEntryId = id
+            }
+        },
+        onRowLongPress = { id ->
+            openedRowId = NO_ROW
+            selectedIds = toggleSelection(selectedIds, id)
+        },
+        onRowOpenChange = { id, open -> openedRowId = if (open) id else NO_ROW },
+        onRowEdit = { id ->
+            openedRowId = NO_ROW
+            formEntryId = id
+        },
+        onRowDelete = { id ->
+            openedRowId = NO_ROW
+            pendingDeleteIds = listOf(id)
+        },
+        onSelectionDelete = { pendingDeleteIds = selectedIds.toList() },
+        onSelectionCancel = { selectedIds = emptySet() },
+        onDeleteConfirm = {
+            viewModel.deleteEntries(pendingDeleteIds)
+            pendingDeleteIds = emptyList()
+            selectedIds = emptySet()
+        },
+        onDeleteDismiss = { pendingDeleteIds = emptyList() },
         modifier = modifier,
     )
 }
 
-/** 无状态内容：只根据 [state] 渲染，预览与以后的截图测试都可以直接喂数据。 */
+/** 无状态内容：只根据入参渲染，预览与以后的截图测试都可以直接喂数据。 */
 @Composable
 private fun HomeContent(
     state: HomeUiState,
+    selectedIds: Set<Long>,
+    openedRowId: Long,
+    pendingDeleteCount: Int,
     onSettingsClick: () -> Unit,
     onAddClick: () -> Unit,
-    onEntryClick: (Long) -> Unit,
+    onRowClick: (Long) -> Unit,
+    onRowLongPress: (Long) -> Unit,
+    onRowOpenChange: (Long, Boolean) -> Unit,
+    onRowEdit: (Long) -> Unit,
+    onRowDelete: (Long) -> Unit,
+    onSelectionDelete: () -> Unit,
+    onSelectionCancel: () -> Unit,
+    onDeleteConfirm: () -> Unit,
+    onDeleteDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val selectionMode = selectedIds.isNotEmpty()
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -111,38 +196,70 @@ private fun HomeContent(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddClick) {
-                Text(text = "＋", style = MaterialTheme.typography.headlineSmall)
+            // 多选态下不需要「记一笔」，先藏起来，避免和下方删除操作条抢注意力
+            if (!selectionMode) {
+                FloatingActionButton(onClick = onAddClick) {
+                    Text(text = "＋", style = MaterialTheme.typography.headlineSmall)
+                }
             }
         },
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .padding(innerPadding),
         ) {
             MonthSummary(totals = state.totals)
-            HorizontalDivider(modifier = Modifier.padding(top = 12.dp))
+            HorizontalDivider(modifier = Modifier.padding(top = 12.dp.scaled()))
 
-            // 中间区域吃掉剩余高度：底部预留区因此始终贴底
+            // 中间区域吃掉剩余高度：底部预留区 / 删除操作条因此始终贴底
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .padding(horizontal = 16.dp),
             ) {
                 // 首次读取期间留白，避免先闪一下「本月还没有账目」
                 if (!state.isLoading) {
                     if (state.isEmpty) {
                         EmptyHint()
                     } else {
-                        EntryList(rows = state.rows, onEntryClick = onEntryClick)
+                        EntryList(
+                            rows = state.rows,
+                            selectedIds = selectedIds,
+                            openedRowId = openedRowId,
+                            onRowClick = onRowClick,
+                            onRowLongPress = onRowLongPress,
+                            onRowOpenChange = onRowOpenChange,
+                            onRowEdit = onRowEdit,
+                            onRowDelete = onRowDelete,
+                        )
                     }
                 }
             }
 
-            ReservedBottomArea()
+            if (selectionMode) {
+                SelectionActionBar(
+                    count = selectedIds.size,
+                    onDelete = onSelectionDelete,
+                    onCancel = onSelectionCancel,
+                )
+            } else {
+                ReservedBottomArea()
+            }
         }
+    }
+
+    if (pendingDeleteCount > 0) {
+        DeleteConfirmDialog(
+            message = if (pendingDeleteCount == 1) {
+                "删除后无法恢复。"
+            } else {
+                "将删除选中的 $pendingDeleteCount 笔账目，删除后无法恢复。"
+            },
+            onConfirm = onDeleteConfirm,
+            onDismiss = onDeleteDismiss,
+        )
     }
 }
 
@@ -161,7 +278,7 @@ private fun HomeTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .height(56.dp),
+                .height(56.dp.scaled()),
         ) {
             Text(
                 text = month,
@@ -171,7 +288,7 @@ private fun HomeTopBar(
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .size(48.dp)
+                    .size(48.dp.scaled())
                     .clickable(onClick = onSettingsClick),
                 contentAlignment = Alignment.Center,
             ) {
@@ -188,7 +305,13 @@ private fun HomeTopBar(
 @Composable
 private fun MonthSummary(totals: MonthTotals) {
     val appColors = LocalAppColors.current
-    Column(modifier = Modifier.padding(top = 16.dp)) {
+    Column(
+        modifier = Modifier.padding(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp.scaled(),
+        ),
+    ) {
         SummaryLine(label = "收入", value = totals.incomeText(), color = appColors.income)
         SummaryLine(label = "支出", value = totals.expenseText(), color = appColors.expense)
     }
@@ -200,13 +323,16 @@ private fun SummaryLine(
     value: String,
     color: Color,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(vertical = 2.dp.scaled()),
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = LocalAppColors.current.secondaryText,
         )
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(12.dp.scaled()))
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,
@@ -219,54 +345,291 @@ private fun SummaryLine(
 @Composable
 private fun EntryList(
     rows: List<EntryRow>,
-    onEntryClick: (Long) -> Unit,
+    selectedIds: Set<Long>,
+    openedRowId: Long,
+    onRowClick: (Long) -> Unit,
+    onRowLongPress: (Long) -> Unit,
+    onRowOpenChange: (Long, Boolean) -> Unit,
+    onRowEdit: (Long) -> Unit,
+    onRowDelete: (Long) -> Unit,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    val selectionMode = selectedIds.isNotEmpty()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        // 列表滚到底时最后一条不要贴着底部分隔线
+        contentPadding = PaddingValues(bottom = 8.dp.scaled()),
+    ) {
         items(items = rows, key = { it.id }) { row ->
-            EntryRowItem(row = row, onClick = { onEntryClick(row.id) })
+            EntryRowItem(
+                row = row,
+                isOpen = row.id == openedRowId,
+                isSelectionMode = selectionMode,
+                isSelected = row.id in selectedIds,
+                onOpenChange = { open -> onRowOpenChange(row.id, open) },
+                onClick = { onRowClick(row.id) },
+                onLongPress = { onRowLongPress(row.id) },
+                onEdit = { onRowEdit(row.id) },
+                onDelete = { onRowDelete(row.id) },
+            )
         }
     }
 }
 
 /**
- * 一行账目：日期 + 分类 / 描述 + 带符号金额。点击进入编辑（T5）。
+ * 一行账目：日期 + 分类 / 描述 + 带符号金额。
+ *
+ * - 左滑露出「编辑」/「删除」（把行内容左移，动作按钮在右侧底层）
+ * - 长按进入多选态，右侧出现选择按钮，行内容跟着左移让位
+ *
+ * 多选态下不响应左滑，避免两种手势打架。
  */
 @Composable
 private fun EntryRowItem(
     row: EntryRow,
+    isOpen: Boolean,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
+    onOpenChange: (Boolean) -> Unit,
     onClick: () -> Unit,
+    onLongPress: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val appColors = LocalAppColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = formatDateLabel(row.date),
-            style = MaterialTheme.typography.labelMedium,
-            color = appColors.secondaryText,
-            modifier = Modifier.width(48.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = row.categoryName, style = MaterialTheme.typography.bodyLarge)
-            if (row.note.isNotBlank()) {
-                Text(
-                    text = row.note,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = appColors.secondaryText,
-                )
+    val actionWidth = ACTION_WIDTH.scaled()
+    // 左滑要把「编辑 + 删除」两个按钮全部推出来，所以可滑动的距离是两个按钮的宽度和
+    val actionsWidthPx = with(LocalDensity.current) { (actionWidth * ACTION_COUNT).toPx() }
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+
+    // 关闭其它行、或进入多选态时，把这一行收回原位
+    LaunchedEffect(isOpen, isSelectionMode) {
+        offset.animateTo(if (isOpen && !isSelectionMode) -actionsWidthPx else 0f)
+    }
+
+    Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
+        // 底层：左滑后露出的两个动作
+        Row(
+            modifier = Modifier.matchParentSize(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            SwipeActionButton(
+                label = "编辑",
+                background = appColors.editAction,
+                width = actionWidth,
+                onClick = onEdit,
+            )
+            SwipeActionButton(
+                label = "删除",
+                background = appColors.deleteAction,
+                width = actionWidth,
+                onClick = onDelete,
+            )
+        }
+
+        // 上层：账目内容，左滑时整体左移
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .background(MaterialTheme.colorScheme.background)
+                .pointerInput(isSelectionMode) {
+                    if (isSelectionMode) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            scope.launch {
+                                offset.snapTo((offset.value + dragAmount).coerceIn(-actionsWidthPx, 0f))
+                            }
+                        },
+                        onDragEnd = { settle(offset.value, actionsWidthPx, scope, offset, onOpenChange) },
+                        onDragCancel = { settle(offset.value, actionsWidthPx, scope, offset, onOpenChange) },
+                    )
+                }
+                .pointerInput(isSelectionMode, isOpen) {
+                    detectTapGestures(
+                        onTap = {
+                            if (!isSelectionMode && isOpen) onOpenChange(false) else onClick()
+                        },
+                        onLongPress = {
+                            if (isSelectionMode) onClick() else onLongPress()
+                        },
+                    )
+                }
+                .padding(vertical = 12.dp.scaled()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = formatDateLabel(row.date),
+                style = MaterialTheme.typography.labelMedium,
+                color = appColors.secondaryText,
+                modifier = Modifier.width(52.dp.scaled()),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = row.categoryName, style = MaterialTheme.typography.bodyLarge)
+                if (row.note.isNotBlank()) {
+                    Text(
+                        text = row.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = appColors.secondaryText,
+                    )
+                }
+            }
+            Text(
+                text = row.signedAmountText(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = row.type.amountColor(appColors),
+            )
+            if (isSelectionMode) {
+                Spacer(modifier = Modifier.width(12.dp.scaled()))
+                SelectionIndicator(selected = isSelected)
             }
         }
+    }
+}
+
+/** 拖动结束后决定吸附到「展开」还是「收回」；判定为收回时手动收回，避免残留半开状态。 */
+private fun settle(
+    current: Float,
+    actionsWidthPx: Float,
+    scope: kotlinx.coroutines.CoroutineScope,
+    offset: Animatable<Float, *>,
+    onOpenChange: (Boolean) -> Unit,
+) {
+    val open = current <= -actionsWidthPx / 2f
+    if (!open) scope.launch { offset.animateTo(0f) }
+    onOpenChange(open)
+}
+
+@Composable
+private fun SwipeActionButton(
+    label: String,
+    background: Color,
+    width: Dp,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(width)
+            .background(background)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
-            text = row.signedAmountText(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = row.type.amountColor(appColors),
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
         )
     }
+}
+
+@Composable
+private fun SelectionIndicator(selected: Boolean) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .size(24.dp.scaled())
+            .clip(CircleShape)
+            .background(if (selected) accent else Color.Transparent)
+            .border(
+                width = 2.dp,
+                color = if (selected) accent else MaterialTheme.colorScheme.outline,
+                shape = CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Text(
+                text = "✓",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+    }
+}
+
+/** 多选态下的底部操作条，占用原本给预算/规划预留的位置。 */
+@Composable
+private fun SelectionActionBar(
+    count: Int,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val appColors = LocalAppColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+    ) {
+        HorizontalDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 8.dp.scaled()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "已选 $count 项",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp.scaled()),
+            )
+            TextButton(onClick = onCancel) { Text("取消") }
+            Spacer(modifier = Modifier.width(8.dp.scaled()))
+            Button(
+                onClick = onDelete,
+                colors = ButtonDefaults.buttonColors(containerColor = appColors.deleteAction),
+            ) {
+                Text(text = "删除", color = Color.White)
+            }
+        }
+    }
+}
+
+/**
+ * 删除二次确认。
+ *
+ * 按 plan.md：标题「确定删除吗？」，主体内容居中，「取消」与「删除」分居左右两侧。
+ */
+@Composable
+private fun DeleteConfirmDialog(
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "确定删除吗？",
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+        },
+        confirmButton = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onDismiss) { Text("取消") }
+                TextButton(onClick = onConfirm) {
+                    Text(text = "删除", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -275,7 +638,7 @@ private fun EmptyHint() {
         text = "本月还没有账目，点右下角「＋」记一笔",
         style = MaterialTheme.typography.bodyMedium,
         color = LocalAppColors.current.secondaryText,
-        modifier = Modifier.padding(top = 24.dp),
+        modifier = Modifier.padding(top = 24.dp.scaled()),
     )
 }
 
@@ -283,7 +646,7 @@ private fun EmptyHint() {
  * 底部预留区：左侧预算栏、右侧规划栏的位置。
  *
  * v1 不实现这两块，但先把高度占住并把 FAB 的位置让开，
- * 避免 v1.1 加预算栏时整页布局返工（见 plan.md 的【补充】）。
+ * 避免 v1.1 加预算栏时整页布局返工（见 plan.md）。
  */
 @Composable
 private fun ReservedBottomArea() {
@@ -292,8 +655,13 @@ private fun ReservedBottomArea() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(RESERVED_BOTTOM_HEIGHT)
-                .padding(start = 16.dp, end = 88.dp, top = 12.dp, bottom = 12.dp),
+                .height(RESERVED_BOTTOM_HEIGHT.scaled())
+                .padding(
+                    start = 16.dp.scaled(),
+                    end = 88.dp.scaled(),
+                    top = 12.dp.scaled(),
+                    bottom = 12.dp.scaled(),
+                ),
         ) {
             Box(
                 modifier = Modifier
@@ -332,6 +700,10 @@ private fun EntryType.amountColor(appColors: AppColors): Color = when (this) {
 }
 
 private val RESERVED_BOTTOM_HEIGHT = 96.dp
+private val ACTION_WIDTH = 72.dp
+
+/** 左滑露出的按钮个数：编辑 + 删除。 */
+private const val ACTION_COUNT = 2
 
 /** 临时提示：正式功能接入后（T7）删除。 */
 private fun Context.showPlaceholderTip(message: String) {
@@ -373,9 +745,20 @@ private fun HomeContentPreview() {
                     ),
                 ),
             ),
+            selectedIds = emptySet(),
+            openedRowId = NO_ROW,
+            pendingDeleteCount = 0,
             onSettingsClick = {},
             onAddClick = {},
-            onEntryClick = {},
+            onRowClick = {},
+            onRowLongPress = {},
+            onRowOpenChange = { _, _ -> },
+            onRowEdit = {},
+            onRowDelete = {},
+            onSelectionDelete = {},
+            onSelectionCancel = {},
+            onDeleteConfirm = {},
+            onDeleteDismiss = {},
         )
     }
 }

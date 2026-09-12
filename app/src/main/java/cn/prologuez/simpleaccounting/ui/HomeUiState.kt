@@ -57,6 +57,10 @@ fun MonthTotals.incomeText(): String = "+${Money.formatCents(incomeCents)}"
 
 fun MonthTotals.expenseText(): String = "−${Money.formatCents(expenseCents)}"
 
+/** 选择态下的勾选/取消勾选。 */
+fun toggleSelection(selected: Set<Long>, id: Long): Set<Long> =
+    if (id in selected) selected - id else selected + id
+
 /**
  * 把某个月的账目与分类名映射成界面状态。纯函数，便于单测。
  *

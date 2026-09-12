@@ -57,6 +57,12 @@ class HomeViewModel(
         viewModelScope.launch { categoryRepository.ensureSeeded() }
     }
 
+    /** 长按多选后的批量删除；左滑单条删除也走这里。 */
+    fun deleteEntries(entryIds: List<Long>) {
+        if (entryIds.isEmpty()) return
+        viewModelScope.launch { entryRepository.delete(entryIds) }
+    }
+
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 

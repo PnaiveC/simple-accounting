@@ -137,6 +137,46 @@ class EntryRepositoryTest {
     }
 
     @Test
+    fun `批量删除只删掉选中的几条`() = runBlocking {
+        val keepId = entryRepository.add(
+            type = EntryType.EXPENSE,
+            amountCents = 100L,
+            categoryId = foodCategoryId,
+            occurredOn = lunchDay,
+        )
+        val deleteId1 = entryRepository.add(
+            type = EntryType.EXPENSE,
+            amountCents = 200L,
+            categoryId = foodCategoryId,
+            occurredOn = lunchDay,
+        )
+        val deleteId2 = entryRepository.add(
+            type = EntryType.EXPENSE,
+            amountCents = 300L,
+            categoryId = foodCategoryId,
+            occurredOn = lunchDay,
+        )
+
+        entryRepository.delete(listOf(deleteId1, deleteId2))
+
+        assertEquals(listOf(keepId), monthEntries().map { it.id })
+    }
+
+    @Test
+    fun `批量删除空列表不会误删`() = runBlocking {
+        val id = entryRepository.add(
+            type = EntryType.EXPENSE,
+            amountCents = 100L,
+            categoryId = foodCategoryId,
+            occurredOn = lunchDay,
+        )
+
+        entryRepository.delete(emptyList())
+
+        assertEquals(listOf(id), monthEntries().map { it.id })
+    }
+
+    @Test
     fun `金额必须大于0`() = runBlocking {
         val error = runCatching {
             entryRepository.add(

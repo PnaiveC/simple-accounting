@@ -22,28 +22,33 @@ import kotlinx.coroutines.launch
 /**
  * 「记一笔 / 编辑」表单。
  *
- * [entryId] 为 null 表示新增；否则是编辑已有账目（T5 的编辑与删除）。
+ * 每次打开表单都调用 [open] 重置状态：ViewModel 会跟着 Activity 存活，
+ * 如果不在打开时重置，上一次的金额、输入和「已完成」标记会被下一次打开继承
+ * （表现为保存后再点「＋」表单一闪而过）。
  */
 class EntryFormViewModel(
     private val entryRepository: EntryRepository,
     private val categoryRepository: CategoryRepository,
     private val lastUsedCategoryStore: LastUsedCategoryStore,
-    private val entryId: Long?,
-    today: () -> LocalDate = LocalDate::now,
+    private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(
-        EntryFormUiState(
-            isEditing = entryId != null,
-            isLoading = true,
-            date = today(),
-        ),
-    )
+    private val _state = MutableStateFlow(EntryFormUiState())
     val state: StateFlow<EntryFormUiState> = _state.asStateFlow()
 
     private var allCategories: List<CategoryEntity> = emptyList()
+    private var entryId: Long? = null
 
-    init {
+    /**
+     * 打开表单。[targetEntryId] 为 null 表示新增，否则编辑对应账目。
+     */
+    fun open(targetEntryId: Long?) {
+        entryId = targetEntryId
+        _state.value = EntryFormUiState(
+            isEditing = targetEntryId != null,
+            isLoading = true,
+            date = today(),
+        )
         viewModelScope.launch { load() }
     }
 
@@ -51,7 +56,8 @@ class EntryFormViewModel(
         categoryRepository.ensureSeeded()
         allCategories = categoryRepository.observeAll().first()
 
-        if (entryId == null) {
+        val currentEntryId = entryId
+        if (currentEntryId == null) {
             val type = EntryType.EXPENSE
             _state.update {
                 it.copy(
@@ -64,7 +70,7 @@ class EntryFormViewModel(
             return
         }
 
-        val entry = entryRepository.getById(entryId)
+        val entry = entryRepository.getById(currentEntryId)
         if (entry == null) {
             _state.update { it.copy(isLoading = false, errorMessage = "账目不存在，可能已被删除") }
             return
@@ -111,9 +117,10 @@ class EntryFormViewModel(
         val current = _state.value
         val amountCents = current.amountCents ?: return
         val categoryId = current.selectedCategoryId ?: return
+        val savedEntryId = entryId
         viewModelScope.launch {
             runCatching {
-                if (entryId == null) {
+                if (savedEntryId == null) {
                     entryRepository.add(
                         type = current.type,
                         amountCents = amountCents,
@@ -123,7 +130,7 @@ class EntryFormViewModel(
                     )
                 } else {
                     entryRepository.update(
-                        entryId = entryId,
+                        entryId = savedEntryId,
                         type = current.type,
                         amountCents = amountCents,
                         categoryId = categoryId,
@@ -138,18 +145,6 @@ class EntryFormViewModel(
             }.onFailure { error ->
                 _state.update { it.copy(errorMessage = error.message ?: "保存失败") }
             }
-        }
-    }
-
-    /** 仅编辑模式可用；删除前由界面做二次确认。 */
-    fun onDelete() {
-        if (entryId == null) return
-        viewModelScope.launch {
-            runCatching { entryRepository.delete(entryId) }
-                .onSuccess { _state.update { it.copy(isFinished = true) } }
-                .onFailure { error ->
-                    _state.update { it.copy(errorMessage = error.message ?: "删除失败") }
-                }
         }
     }
 
@@ -170,14 +165,12 @@ class EntryFormViewModel(
             entryRepository: EntryRepository,
             categoryRepository: CategoryRepository,
             lastUsedCategoryStore: LastUsedCategoryStore,
-            entryId: Long?,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EntryFormViewModel(
                     entryRepository = entryRepository,
                     categoryRepository = categoryRepository,
                     lastUsedCategoryStore = lastUsedCategoryStore,
-                    entryId = entryId,
                 )
             }
         }

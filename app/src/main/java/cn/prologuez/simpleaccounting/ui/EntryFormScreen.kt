@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +52,7 @@ import cn.prologuez.simpleaccounting.SimpleAccountingApp
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
 import cn.prologuez.simpleaccounting.ui.theme.SimpleAccountingTheme
+import cn.prologuez.simpleaccounting.ui.theme.scaled
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -75,15 +75,17 @@ fun EntryFormScreen(
         (context.applicationContext as SimpleAccountingApp).container
     }
     val viewModel: EntryFormViewModel = viewModel(
-        key = "entry-form-${entryId ?: "new"}",
+        key = "entry-form",
         factory = EntryFormViewModel.factory(
             entryRepository = container.entryRepository,
             categoryRepository = container.categoryRepository,
             lastUsedCategoryStore = container.lastUsedCategoryStore,
-            entryId = entryId,
         ),
     )
     val state by viewModel.state.collectAsState()
+
+    // 每次进入表单都重置一次；表单离开组合后被重新打开时这段会再跑一遍
+    LaunchedEffect(entryId) { viewModel.open(entryId) }
 
     LaunchedEffect(state.isFinished) {
         if (state.isFinished) onClose()
@@ -98,7 +100,6 @@ fun EntryFormScreen(
         onNoteChange = viewModel::onNoteChange,
         onDateChange = viewModel::onDateChange,
         onSave = viewModel::onSave,
-        onDelete = viewModel::onDelete,
         onClose = onClose,
         modifier = modifier,
     )
@@ -113,12 +114,10 @@ private fun EntryFormContent(
     onNoteChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
     onSave: () -> Unit,
-    onDelete: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -137,26 +136,26 @@ private fun EntryFormContent(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 16.dp.scaled()),
             ) {
                 AmountSection(state = state, onTypeChange = onTypeChange)
                 CategorySection(state = state, onCategorySelect = onCategorySelect)
 
-                SectionLabel(text = "描述（可选）", modifier = Modifier.padding(top = 16.dp))
+                SectionLabel(text = "描述（可选）", modifier = Modifier.padding(top = 16.dp.scaled()))
                 OutlinedTextField(
                     value = state.note,
                     onValueChange = onNoteChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
+                        .padding(top = 8.dp.scaled()),
                     singleLine = true,
                     placeholder = { Text("午饭、地铁……") },
                 )
 
-                SectionLabel(text = "日期", modifier = Modifier.padding(top = 16.dp))
+                SectionLabel(text = "日期", modifier = Modifier.padding(top = 16.dp.scaled()))
                 OutlinedButton(
                     onClick = { showDatePicker = true },
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = 8.dp.scaled()),
                 ) {
                     Text(text = formatFullDateLabel(state.date))
                 }
@@ -166,20 +165,10 @@ private fun EntryFormContent(
                         text = state.errorMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 16.dp),
+                        modifier = Modifier.padding(top = 16.dp.scaled()),
                     )
                 }
-
-                if (state.isEditing) {
-                    OutlinedButton(
-                        onClick = { showDeleteConfirm = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 20.dp, bottom = 12.dp),
-                    ) {
-                        Text(text = "删除这笔账目", color = MaterialTheme.colorScheme.error)
-                    }
-                }
+                Spacer(modifier = Modifier.height(16.dp.scaled()))
             }
 
             AmountKeypad(onKey = onKey)
@@ -194,26 +183,6 @@ private fun EntryFormContent(
         )
     }
 
-    if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("删除这笔账目？") },
-            text = { Text("删除后无法恢复。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDelete()
-                    },
-                ) {
-                    Text(text = "删除", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
-            },
-        )
-    }
 }
 
 /**
@@ -231,7 +200,7 @@ private fun FormTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .height(56.dp),
+                .height(56.dp.scaled()),
         ) {
             Text(
                 text = title,
@@ -267,21 +236,21 @@ private fun AmountSection(
         EntryType.EXPENSE -> appColors.expense
     }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp.scaled())) {
         TypeSwitcher(type = state.type, onTypeChange = onTypeChange)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 16.dp),
+                .padding(top = 16.dp.scaled()),
             verticalAlignment = Alignment.Bottom,
         ) {
             Text(
                 text = "¥",
                 style = MaterialTheme.typography.headlineSmall,
                 color = appColors.secondaryText,
-                modifier = Modifier.padding(bottom = 6.dp),
+                modifier = Modifier.padding(bottom = 6.dp.scaled()),
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(6.dp.scaled()))
             Text(
                 text = state.amountText,
                 style = MaterialTheme.typography.displaySmall,
@@ -295,7 +264,7 @@ private fun AmountSection(
                 text = amountError,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 4.dp.scaled()),
             )
         }
     }
@@ -312,7 +281,7 @@ private fun TypeSwitcher(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(4.dp),
+            .padding(4.dp.scaled()),
     ) {
         TypeSegment(
             label = "支出",
@@ -348,7 +317,7 @@ private fun TypeSegment(
 
     Box(
         modifier = modifier
-            .height(40.dp)
+            .height(40.dp.scaled())
             .clip(RoundedCornerShape(10.dp))
             .background(if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
             .clickable { onTypeChange(value) },
@@ -369,16 +338,16 @@ private fun CategorySection(
     state: EntryFormUiState,
     onCategorySelect: (Long) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp.scaled())) {
         SectionLabel(text = "分类")
         // FlowRow 而不是横向滚动：系统字体放大时标签换行显示，
         // 不会出现「其它」被右边缘裁掉、又看不出可以横向滑的情况
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp),
+                .padding(top = 8.dp.scaled()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp.scaled()),
         ) {
             state.categories.forEach { option ->
                 CategoryChip(
@@ -399,7 +368,7 @@ private fun CategoryChip(
 ) {
     Box(
         modifier = Modifier
-            .height(36.dp)
+            .height(36.dp.scaled())
             .clip(RoundedCornerShape(18.dp))
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
             .border(
@@ -408,7 +377,7 @@ private fun CategoryChip(
                 shape = RoundedCornerShape(18.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 14.dp.scaled()),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -455,7 +424,7 @@ private fun AmountKeypad(onKey: (KeypadKey) -> Unit) {
         Column(
             modifier = Modifier
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp.scaled()),
         ) {
             rows.forEach { row ->
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -463,7 +432,7 @@ private fun AmountKeypad(onKey: (KeypadKey) -> Unit) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(52.dp)
+                                .height(52.dp.scaled())
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { onKey(key) },
                             contentAlignment = Alignment.Center,
@@ -547,7 +516,6 @@ private fun EntryFormPreview() {
             onNoteChange = {},
             onDateChange = {},
             onSave = {},
-            onDelete = {},
             onClose = {},
         )
     }

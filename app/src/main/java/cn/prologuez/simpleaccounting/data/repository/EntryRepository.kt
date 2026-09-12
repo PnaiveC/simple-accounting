@@ -77,4 +77,10 @@ class EntryRepository(
     }
 
     suspend fun delete(entryId: Long) = entryDao.deleteById(entryId)
+
+    /** 批量删除（长按多选后用）。空列表直接返回，不发无用 SQL。 */
+    suspend fun delete(entryIds: List<Long>) {
+        if (entryIds.isEmpty()) return
+        entryDao.deleteByIds(entryIds)
+    }
 }

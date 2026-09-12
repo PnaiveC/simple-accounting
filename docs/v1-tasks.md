@@ -1,7 +1,7 @@
 # v1 任务拆分
 
 > 配套文档：[`../plan.md`](../plan.md)、[`v1-requirements.md`](v1-requirements.md)
-> 状态：T0–T3 已提交；T4+T5（合并交付）已完成待验收；T6 起未开工
+> 状态：T0–T3 已提交；T4+T5（合并交付）实现完成、交互按用户反馈调整后待验收；T6 起未开工
 > 纪律：一次只做一个任务；每个任务完成→自测通过→用户验收→提交 git（一次提交只做一件事）
 
 ## 里程碑
@@ -70,6 +70,25 @@
 - 测试：JVM 单测 40 项通过（新增 `AmountInputTest` 6 项、`EntryFormUiStateTest` 6 项、`MoneyTest` 补 2 项）；模拟器 instrumented 测试 18 项通过（新增 `EntryRepositoryTest` 6 项、`LastUsedCategoryStoreTest` 2 项）
 - 界面验证：模拟器真实点击跑通「记一笔 → 保存 → 列表与合计刷新」（支出 140.40 → 152.90）与「点列表项 → 改分类 → 保存 → 列表更新」；删除弹二次确认
 - 截图：`build/screenshots/t4-{small,normal,large}-{home,new,edit}.png` 共 9 张，另加 `t4-normal-delete-confirm.png`、`t4-normal-after-save.png`、`t4-normal-after-edit.png`
+
+### T5 交互调整（2026-09-11，按用户反馈）
+
+用户反馈三点，均已实现：
+
+1. **间距随字体缩放**：文字用 sp 会跟着系统字体放大，间距写的是 dp 默认不变，字体一大就拥挤。新增 `ui/theme/Spacing.kt` 的 `spacingScaleForFontScale()` 与 `Dp.scaled()`，首页与表单的间距、控件高度都按同一比例放大（只放大不缩小，封顶 1.35）。
+2. **编辑 / 删除移到列表上，不挤在编辑页**：
+   - 左滑单元格：行内容左移，右侧露出「编辑」（黄）/「删除」（红）
+   - 长按单元格：进入多选态，行右侧出现选择圆圈，底部预留区位置换成「已选 N 项 / 取消 / 删除」操作条，支持批量删除
+   - 编辑页去掉删除入口，只负责改金额/分类/描述/日期
+   - 二次确认弹窗改成标题「确定删除吗？」、主体居中、「取消」/「删除」分居左右
+3. **plan.md 只放功能与样式规划**：把上一轮误写进 plan.md 的开发流程记录（T4+T5 合并、截图字体要求）移出，改记在 docs 里；plan.md 只新增功能与样式相关的【补充】。
+
+附带修复与补充：
+
+- 修复真实 bug：表单 ViewModel 跟着 Activity 存活，保存后再次点「＋」会复用上一次的 `isFinished` 与输入，表单一闪而过。改为 `EntryFormViewModel.open(entryId)` 每次打开重置状态，并加 `EntryFormViewModelTest` 回归用例。
+- 左滑偏移量按「按钮总宽」计算，否则只能露出最后一个按钮（截图验证时发现）。
+- 批量删除：DAO 增 `deleteByIds`，Repository 增 `delete(List<Long>)`。
+- 测试：JVM 单测 45 项、模拟器 instrumented 测试 24 项全部通过。
 
 后续版本（不在 v1）：预算栏（v1.1）、觉察式对比（v1.1）、周预算分配（V2）、规划栏（V2）、收支总览图表（V2）。
 

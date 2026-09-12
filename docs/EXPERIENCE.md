@@ -1,7 +1,7 @@
 # EXPERIENCE.md（simple-accounting）
 
 > 本文档供后续参与 **simple-accounting** 项目的 agent 参考，沉淀规划阶段的决策、踩过的坑与交接要点。
-> 最近更新：2026-09-11（开发中：T0–T3 已提交，T4+T5 已完成待验收）
+> 最近更新：2026-09-11（开发中：T0–T3 已提交，T4+T5 实现完成、交互调整后待验收）
 
 ## 1. 项目现状速览
 
@@ -74,6 +74,7 @@
 | T2 数据层 | Room 实体/DAO/数据库/schema、分类种子、两个 Repository、`AppContainer`、状态栏避让修复 | JVM 单测 19 项 + 模拟器 instrumented 测试 7 项 |
 | T3 月度列表 | 首页接真实数据：`EntryRecord`、`buildHomeUiState()` 纯函数、`HomeViewModel`（Room + 分类 Flow 合成）、有状态/无状态界面拆分 | JVM 单测 26 项 + 模拟器 instrumented 测试 10 项 + 有数据/空态两张截图 |
 | T4+T5 记一笔/编辑删除 | 表单状态与按键规则（`AmountInput`）、`EntryFormViewModel`、`EntryFormScreen`（自绘键盘 + DatePicker + 删除二次确认）、DataStore 记住上次分类、首页底部预留区 | JVM 单测 40 项 + 模拟器 instrumented 测试 18 项 + 真实点击跑通新增/编辑 + 三档字体共 9 张截图 |
+| T5 交互调整 | 间距随字体缩放、编辑/删除改为列表左滑与长按多选、删除确认弹窗改版、修表单复用 bug | JVM 单测 45 项 + 模拟器 instrumented 测试 24 项 + 左滑/多选/弹窗截图 + 三档字体首页截图 |
 
 ### 新踩到的坑（T2）
 
@@ -103,3 +104,13 @@
 | 编辑时金额回填 `32.00` 后按键无反应 | 输入规则限制"小数最多两位"，回填带尾零的文本会立刻占满小数位 | 新增 `Money.formatCentsForInput()`，回填成 `32` / `32.5` / `32.05`，并加单测 |
 | 截图要在三档字体下分别拍 | 只拍默认字体时，上面两个问题都发现不了 | 用 `adb shell settings put system font_scale {0.85,1.0,1.3}` + `am force-stop` 重启后截屏；定为界面交付的固定流程 |
 | 自绘键盘 vs 系统输入法 | 系统输入法高度与弹收时机随输入法和机型变化，「进入即聚焦金额」在多设备上不可控 | 金额输入用自绘数字键盘（`1-9 . 0 ⌫`），固定在表单底部，不依赖 IME |
+
+### 新踩到的坑（T5 交互调整）
+
+| 问题 | 现象 | 处理 |
+| --- | --- | --- |
+| ViewModel 复用导致表单一闪而过 | 保存一笔后再点「＋」，表单刚出现就自己关掉了 | ViewModel 跟着 Activity 存活，`viewModel(key=...)` 换了 id 仍是同一实例：上一次的 `isFinished=true` 与输入值都被继承。**凡是「打开即重置」的表单都要有显式 `open()` 重置入口**，不能指望新建 ViewModel。已加 instrumented 回归用例。 |
+| 左滑只露出一个按钮 | 想露出「编辑」「删除」两个按钮，实际只出现最后一个 | 偏移量按「单个按钮宽度」算成了 `-actionWidth`，应按**两个按钮的总宽**算。截图才发现，纯读代码很难注意到。 |
+| dp 间距不随字体缩放 | 系统字体调到 1.3 后，行与行、区块与区块明显拥挤 | 文字是 sp（跟着 `fontScale` 走），间距是 dp（不变）。把间距也按 `fontScale` 缩放并封顶 1.35；小号字体不缩小，避免本来就空的地方更空。 |
+| 用例依赖跨测试的持久状态 | 断言「默认分类是其它」偶发失败，实际读到上一次写进 DataStore 的「娱乐」 | `LastUsedCategoryStore` 是持久化的、测试之间共享。断言要避开持久状态，或先把它置成已知值。 |
+| uiautomator 驱动界面录数据很脆 | `uiautomator dump` 偶发 `null root node`，脚本继续跑就会点空 | 每次 dump 加重试与内容校验；更省事的做法仍是写一次性 instrumented 脚本直接写库。 |
