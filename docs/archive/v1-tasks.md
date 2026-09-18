@@ -1,7 +1,8 @@
-# v1 任务拆分
+# v1 任务拆分（已归档）
 
-> 配套文档：[`../plan.md`](../plan.md)、[`v1-requirements.md`](v1-requirements.md)
-> 状态：T0–T5 已提交；T6 已完成待验收；T7 起未开工
+> **归档文档（2026-09-18）**：T0–T9 全部完成，本文只供查阅历史；当前任务看 [`../v1.1-tasks.md`](../v1.1-tasks.md)。
+> 配套文档：[`../../plan.md`](../../plan.md)、[`v1-requirements.md`](v1-requirements.md)
+> 状态：v1 已交付（debug APK 0.1.0）
 > 纪律：一次只做一个任务；每个任务完成→自测通过→用户验收→提交 git（一次提交只做一件事）
 
 ## 里程碑

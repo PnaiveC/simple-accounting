@@ -2,15 +2,16 @@
 
 安卓手机记账工具：记录日常收支，看清钱花在哪里，警惕财富在不知不觉中流失。
 
-> 状态：**v1 已完成并合并提交；debug APK 已产出（0.1.0），待真机使用反馈**
+> 状态：**v1 已完成（debug APK 0.1.0）；v1.1 规划已确认、待开工，目标产物 tag `v0.1.2`**
 
 ## 文档
 
 | 文档 | 内容 |
 | --- | --- |
 | [plan.md](plan.md) | 需求主文档（定位、布局、功能范围、开发纪律） |
-| [docs/v1-requirements.md](docs/v1-requirements.md) | v1 需求细化与技术方案（数据模型、金额表示、测试策略） |
-| [docs/v1-tasks.md](docs/v1-tasks.md) | v1 任务拆分、里程碑、待确认事项 |
+| [docs/v1.1-tasks.md](docs/v1.1-tasks.md) | 当前任务：v1.1 拆分与已确认决策（预算栏 + 觉察视图） |
+| [docs/EXPERIENCE.md](docs/EXPERIENCE.md) | 交接文档：环境、踩过的坑、省 token 协作约定（新会话必读） |
+| [docs/archive/](docs/archive/) | v1 历史归档（技术方案、任务与实施记录），非必要不读 |
 
 ## 技术栈（已确定）
 
@@ -33,7 +34,7 @@ JDK 21（Zulu）、Android SDK（`android-36`、build-tools 36.1.0、platform-to
 
 查看历史账目、记一笔、编辑/删除、切换月份、主题切换（深色/浅色/随系统）、本地持久化 + CSV 导出。
 
-预算栏、规划栏、周预算分配、觉察式对比不在 v1。
+预算栏、规划栏、周预算分配、觉察式对比不在 v1；其中预算栏与觉察视图排入 v1.1。
 
 ## 交付 APK
 
