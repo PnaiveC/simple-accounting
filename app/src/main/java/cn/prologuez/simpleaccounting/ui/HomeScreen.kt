@@ -57,11 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -76,7 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.prologuez.simpleaccounting.SimpleAccountingApp
 import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.domain.InsightScope
 import cn.prologuez.simpleaccounting.domain.MonthTotals
+import cn.prologuez.simpleaccounting.domain.SpendingInsight
 import cn.prologuez.simpleaccounting.domain.ThemeMode
 import cn.prologuez.simpleaccounting.ui.theme.AppColors
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
@@ -115,6 +113,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         factory = HomeViewModel.factory(
             entryRepository = container.entryRepository,
             categoryRepository = container.categoryRepository,
+            budgetRepository = container.budgetRepository,
         ),
     )
     val state by viewModel.uiState.collectAsState()
@@ -162,6 +161,9 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         pendingDeleteCount = pendingDeleteIds.size,
         themeMode = themeMode,
         isExporting = isExporting,
+        onBudgetSave = viewModel::setBudget,
+        onBudgetClear = viewModel::clearBudget,
+        onBudgetUsePrevious = viewModel::usePreviousMonthBudget,
         onThemeModeSelect = settingsViewModel::setThemeMode,
         onExportCsv = {
             if (!isExporting) {
@@ -236,6 +238,9 @@ private fun HomeContent(
     pendingDeleteCount: Int,
     themeMode: ThemeMode,
     isExporting: Boolean,
+    onBudgetSave: (Long) -> Unit,
+    onBudgetClear: () -> Unit,
+    onBudgetUsePrevious: () -> Unit,
     onThemeModeSelect: (ThemeMode) -> Unit,
     onExportCsv: () -> Unit,
     onAddClick: () -> Unit,
@@ -300,6 +305,9 @@ private fun HomeContent(
                     .padding(innerPadding),
             ) {
                 MonthSummary(totals = state.totals)
+                state.visibleInsight?.let { insight ->
+                    SpendingInsightRow(insight = insight, month = state.month)
+                }
                 HorizontalDivider(modifier = Modifier.padding(top = 12.dp.scaled()))
 
                 // 中间区域吃掉剩余高度：底部预留区 / 删除操作条因此始终贴底
@@ -338,7 +346,15 @@ private fun HomeContent(
                         onCancel = onSelectionCancel,
                     )
                 } else {
-                    ReservedBottomArea()
+                    BudgetBar(
+                        monthLabel = formatMonthLabel(state.month),
+                        budgetCents = state.budgetCents,
+                        spentCents = state.totals.expenseCents,
+                        previousBudgetCents = state.previousBudgetCents,
+                        onSaveBudget = onBudgetSave,
+                        onClearBudget = onBudgetClear,
+                        onUsePreviousBudget = onBudgetUsePrevious,
+                    )
                 }
             }
         }
@@ -1012,64 +1028,10 @@ private fun EmptyHint(monthLabel: String) {
     )
 }
 
-/**
- * 底部预留区：左侧预算栏、右侧规划栏的位置。
- *
- * v1 不实现这两块，但先把高度占住并把 FAB 的位置让开，
- * 避免 v1.1 加预算栏时整页布局返工（见 plan.md）。
- */
-@Composable
-private fun ReservedBottomArea() {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        HorizontalDivider()
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(RESERVED_BOTTOM_HEIGHT.scaled())
-                .padding(
-                    start = 16.dp.scaled(),
-                    end = 88.dp.scaled(),
-                    top = 12.dp.scaled(),
-                    bottom = 12.dp.scaled(),
-                ),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .dashedBorder(color = MaterialTheme.colorScheme.outlineVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "预算栏 · 规划栏（v1.1）",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LocalAppColors.current.secondaryText,
-                )
-            }
-        }
-    }
-}
-
-private fun Modifier.dashedBorder(
-    color: Color,
-    cornerRadius: Dp = 12.dp,
-    strokeWidth: Dp = 1.dp,
-): Modifier = drawBehind {
-    drawRoundRect(
-        color = color,
-        cornerRadius = CornerRadius(cornerRadius.toPx()),
-        style = Stroke(
-            width = strokeWidth.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 12f), 0f),
-        ),
-    )
-}
-
 private fun EntryType.amountColor(appColors: AppColors): Color = when (this) {
     EntryType.INCOME -> appColors.income
     EntryType.EXPENSE -> appColors.expense
 }
-
-private val RESERVED_BOTTOM_HEIGHT = 120.dp
 
 /** 侧边设置面板宽度。 */
 private val SETTINGS_DRAWER_WIDTH = 300.dp
@@ -1120,12 +1082,24 @@ private fun HomeContentPreview() {
                         amountCents = 800_000L,
                     ),
                 ),
+                budgetCents = 300_000L,
+                previousBudgetCents = 280_000L,
+                insight = SpendingInsight(
+                    monthExpenseCents = 12_345L,
+                    previousMonthExpenseCents = 11_000L,
+                    dailyAverageCents = 1_122L,
+                    daysInScope = 11,
+                    scope = InsightScope.ELAPSED_DAYS,
+                ),
             ),
             selectedIds = emptySet(),
             openedRowId = NO_ROW,
             pendingDeleteCount = 0,
             themeMode = ThemeMode.SYSTEM,
             isExporting = false,
+            onBudgetSave = {},
+            onBudgetClear = {},
+            onBudgetUsePrevious = {},
             onThemeModeSelect = {},
             onExportCsv = {},
             onAddClick = {},

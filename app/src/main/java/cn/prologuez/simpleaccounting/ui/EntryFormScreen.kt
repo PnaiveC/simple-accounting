@@ -190,7 +190,11 @@ private fun EntryFormContent(
                 Spacer(modifier = Modifier.height(16.dp.scaled()))
             }
 
-            AmountKeypad(onKey = onKey)
+            // 表单固定在底部，需要避让手势导航条
+            AmountKeypad(
+                onKey = onKey,
+                innerModifier = Modifier.navigationBarsPadding(),
+            )
         }
     }
 
@@ -601,55 +605,6 @@ private fun SectionLabel(
         color = LocalAppColors.current.secondaryText,
         modifier = modifier,
     )
-}
-
-/**
- * 自绘数字键盘，固定在表单底部：金额输入随时可用，不依赖系统输入法。
- *
- * 用独立底色 + 分隔线把键盘做成「停靠面板」：字体放大时上方字段区可以滚动，
- * 从视觉上也能看出内容是被面板挡住、而不是被截断。
- */
-@Composable
-private fun AmountKeypad(onKey: (KeypadKey) -> Unit) {
-    val rows = listOf(
-        listOf(KeypadKey.ONE, KeypadKey.TWO, KeypadKey.THREE),
-        listOf(KeypadKey.FOUR, KeypadKey.FIVE, KeypadKey.SIX),
-        listOf(KeypadKey.SEVEN, KeypadKey.EIGHT, KeypadKey.NINE),
-        listOf(KeypadKey.DOT, KeypadKey.ZERO, KeypadKey.BACKSPACE),
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-    ) {
-        HorizontalDivider()
-        Column(
-            modifier = Modifier
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp.scaled()),
-        ) {
-            rows.forEach { row ->
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    row.forEach { key ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp.scaled())
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onKey(key) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = key.label,
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
