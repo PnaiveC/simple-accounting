@@ -2,13 +2,14 @@
 
 > 交接文档。新会话只读三份：[`../plan.md`](../plan.md)、[`v1.1-tasks.md`](v1.1-tasks.md)、本文件。
 > v1 的历史细节已归档到 [`archive/`](archive/)，非必要不读。
-> 最近更新：2026-09-18（v1.1 规划确认，文档瘦身）
+> 最近更新：2026-09-18（v1.1 完成：预算栏 + 觉察视图，tag `v0.1.2`）
 
 ## 1. 现状
 
 - 目录 `simple-accounting`，**独立 git 仓库**，位于容器目录 `ai-power` 下
-- v1 已完成：debug APK 0.1.0（`app/build/outputs/apk/debug/`）
-- v1.1 已规划、未开工：预算栏 + 觉察视图，交付 tag `v0.1.2`；拆分见 [`v1.1-tasks.md`](v1.1-tasks.md)
+- v1 已完成：debug APK 0.1.0
+- v1.1 已完成：预算栏 + 觉察视图，`versionCode 2` / `versionName 0.1.2`，tag `v0.1.2`；实施记录见 [`v1.1-tasks.md`](v1.1-tasks.md)
+- 交付 APK：`app/build/outputs/apk/debug/simple-accounting-v1.1-0.1.2-debug.apk`
 - 技术栈：Kotlin + Jetpack Compose + Room + DataStore，Material 3
 - minSdk 26 / compileSdk 与 targetSdk 36 / JDK 21（Zulu）；包名 `cn.prologuez.simpleaccounting`
 
@@ -31,16 +32,16 @@
 | --- | --- |
 | `entries` | id、amountCents（Long，分，恒正）、type（0 支出 / 1 收入）、categoryId、note、occurredOn（epochDay）、createdAt、updatedAt；索引 `occurredOn` |
 | `categories` | id、name、type、sortOrder、isArchived；种子：吃饭/娱乐/交通/生活/其它 |
-| `budgets`（v1.1 才建） | `yearMonth`（String，主键，`2026-09`）、amountCents |
+| `budgets`（v1.1 起） | `yearMonth`（String，主键，`2026-09`）、amountCents；不存记录或 0 都表示未设置 |
 | DataStore | `themeMode`（SYSTEM 默认 / LIGHT / DARK）、`lastUsedCategoryId.0` 与 `.1`（按收支类型记住上次分类） |
 
-数据库当前 v1；加 `budgets` 时升 v2 并写迁移，导出 `app/schemas/2.json`。`app/schemas/1.json` 是 v1 迁移测试的输入，**不要删**。
+数据库当前 v2（`MIGRATION_1_2` 只建 `budgets` 表，不重建）。`app/schemas/1.json` 是 v1 迁移测试的输入，`2.json` 是当前版本，**都不要删**；`app/schemas` 已挂进 androidTest assets。
 
 ## 4. 环境与命令
 
 - adb 不在 PATH：`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`；AVD `Medium_Phone_API_36.1`（WHPX 可用）
 - `.\gradlew.bat test`、`.\gradlew.bat connectedDebugAndroidTest`、`.\gradlew.bat assembleDebug --console=plain`
-- 依赖走阿里云镜像；`androidx.room:room-testing` 在该镜像上缺失（v1.1 迁移测试要用，必要时把 `google()` 排到镜像前）
+- 依赖走阿里云镜像；`androidx.room:room-testing` 本机缓存已有 2.8.5，迁移测试可直接用（另需 `kotlinx-serialization` 1.8.1，见「踩过的坑」）
 - `.git` 写入需沙箱外权限；首次构建需联网
 
 ## 5. 踩过的坑（先看，能省一轮返工）
@@ -55,6 +56,11 @@
 | 大字体挤坏布局 | 间距随 `fontScale` 缩放（只放大、封顶 1.35）；分类标签用 `FlowRow`；三档字体只在最终验收跑一次 |
 | 断言依赖「默认值」 | 别靠记忆，查种子常量（默认分类是「其它」，不是「吃饭」） |
 | 布局/手势问题读代码看不出来 | 必须模拟器实跑再交付；左滑宽度、标签裁切都是截图才发现的 |
+| Room 迁移测试报「找不到 schema」 | `app/schemas` 必须加进 androidTest 的 assets（`sourceSets.getByName("androidTest").assets.srcDir(...)`） |
+| 迁移测试抛 `AbstractMethodError: GeneratedSerializer.typeParametersSerializers` | Room 2.8.5 的迁移库以 kotlinx-serialization 1.8.1 编译，androidx 传递依赖压到 1.7.3 会加载失败；用版本约束统一到 1.8.1（AGP consistent resolution 会让 androidTest 跟随主工程版本） |
+| 大字号下两端文字贴在一起 | `Modifier.weight(1f)` 只能分开，长文本仍会顶到邻居；中间补固定间隙 + 左侧 `TextOverflow.Ellipsis` |
+| 模拟器截图是黑/花屏 | `adb exec-out screencap -p > x.png` 在 PowerShell 下会把二进制弄坏；用 `adb shell screencap -p /sdcard/s.png` 再 `adb pull` |
+| `adb shell input` 坐标总对不上 | 别照缩放后的截图估；`uiautomator dump` 拿真实 bounds（Compose 节点可点，能直接读到坐标） |
 
 ## 6. 省 token 的协作约定（实测有效）
 

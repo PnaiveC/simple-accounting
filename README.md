@@ -2,14 +2,14 @@
 
 安卓手机记账工具：记录日常收支，看清钱花在哪里，警惕财富在不知不觉中流失。
 
-> 状态：**v1 已完成（debug APK 0.1.0）；v1.1 规划已确认、待开工，目标产物 tag `v0.1.2`**
+> 状态：**v1.1 已完成（debug APK 0.1.2，tag `v0.1.2`）：新增预算栏与觉察视图，等用户真机确认**
 
 ## 文档
 
 | 文档 | 内容 |
 | --- | --- |
 | [plan.md](plan.md) | 需求主文档（定位、布局、功能范围、开发纪律） |
-| [docs/v1.1-tasks.md](docs/v1.1-tasks.md) | 当前任务：v1.1 拆分与已确认决策（预算栏 + 觉察视图） |
+| [docs/v1.1-tasks.md](docs/v1.1-tasks.md) | v1.1 任务拆分、已确认决策与实施记录（预算栏 + 觉察视图） |
 | [docs/EXPERIENCE.md](docs/EXPERIENCE.md) | 交接文档：环境、踩过的坑、省 token 协作约定（新会话必读） |
 | [docs/archive/](docs/archive/) | v1 历史归档（技术方案、任务与实施记录），非必要不读 |
 
@@ -36,6 +36,10 @@ JDK 21（Zulu）、Android SDK（`android-36`、build-tools 36.1.0、platform-to
 
 预算栏、规划栏、周预算分配、觉察式对比不在 v1；其中预算栏与觉察视图排入 v1.1。
 
+## v1.1 范围（已完成）
+
+当月总预算与余量提醒（阈值配色 + 进度条 + 百分比文字）、预算编辑（修改 / 清除 / 沿用上月）、觉察视图（本月支出 vs 上月、日均支出，可展开明细）。周预算、规划栏、删除撤销仍不做。
+
 ## 交付 APK
 
-debug 签名 APK：`app/build/outputs/apk/debug/simple-accounting-v1-0.1.0-debug.apk`。真机安装时需允许「安装未知来源应用」，也可以执行 `adb install -r <apk 路径>`。
+debug 签名 APK：`app/build/outputs/apk/debug/simple-accounting-v1.1-0.1.2-debug.apk`（v1 的 0.1.0 已被覆盖，需要时从 tag `v1-mvp` 构建）。真机安装时需允许「安装未知来源应用」，也可以执行 `adb install -r <apk 路径>`。
