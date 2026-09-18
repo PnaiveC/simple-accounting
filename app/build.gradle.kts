@@ -38,6 +38,11 @@ android {
     buildFeatures {
         compose = true
     }
+
+    sourceSets {
+        // 迁移测试要用 app/schemas 里的历史 schema 建旧库，必须打进 androidTest 的 assets
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
 }
 
 kotlin {
@@ -74,4 +79,14 @@ dependencies {
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
+    // 迁移测试（v1 -> v2）用 MigrationTestHelper
+    androidTestImplementation(libs.androidx.room.testing)
+
+    constraints {
+        // Room 2.8.5 的迁移库用 kotlinx-serialization 1.8.1 编译，而 androidx 的传递依赖把它压到 1.7.3，
+        // 读 schema 时会抛 AbstractMethodError（GeneratedSerializer 接口在 1.8 有变化）。
+        // androidTest 与主工程共用同一套解析结果（consistent resolution），所以在这里统一抬高版本。
+        implementation(libs.kotlinx.serialization.core)
+        implementation(libs.kotlinx.serialization.json)
+    }
 }

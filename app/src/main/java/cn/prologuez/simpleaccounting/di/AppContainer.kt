@@ -3,6 +3,7 @@ package cn.prologuez.simpleaccounting.di
 import android.content.Context
 import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
 import cn.prologuez.simpleaccounting.data.export.CsvExporter
+import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
 import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
 import cn.prologuez.simpleaccounting.data.repository.DataStoreLastUsedCategoryStore
 import cn.prologuez.simpleaccounting.data.repository.DataStoreThemeModeStore
@@ -25,6 +26,10 @@ class AppContainer(context: Context) {
 
     val categoryRepository: CategoryRepository by lazy {
         CategoryRepository(database.categoryDao())
+    }
+
+    val budgetRepository: BudgetRepository by lazy {
+        BudgetRepository(database.budgetDao())
     }
 
     val lastUsedCategoryStore: LastUsedCategoryStore by lazy {
