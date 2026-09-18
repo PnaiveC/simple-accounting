@@ -309,30 +309,25 @@ private fun HomeContent(
                         .weight(1f)
                         .padding(horizontal = 16.dp),
                 ) {
-                    // 首次读取期间显示品牌加载文案，避免先闪一下「本月还没有账目」
-                    if (state.isLoading) {
-                        LoadingScreen()
+                    if (state.isEmpty) {
+                        EmptyHint(monthLabel = formatMonthLabel(state.month))
                     } else {
-                        if (state.isEmpty) {
-                            EmptyHint(monthLabel = formatMonthLabel(state.month))
-                        } else {
-                            EntryList(
-                                rows = state.rows,
-                                selectedIds = selectedIds,
-                                openedRowId = openedRowId,
-                                onRowClick = onRowClick,
-                                onRowLongPress = onRowLongPress,
-                                onRowOpenChange = onRowOpenChange,
-                                onRowDelete = onRowDelete,
-                                onSwipeRight = {
-                                    scope.launch {
-                                        if (drawerState.currentValue != DrawerValue.Open) {
-                                            drawerState.open()
-                                        }
+                        EntryList(
+                            rows = state.rows,
+                            selectedIds = selectedIds,
+                            openedRowId = openedRowId,
+                            onRowClick = onRowClick,
+                            onRowLongPress = onRowLongPress,
+                            onRowOpenChange = onRowOpenChange,
+                            onRowDelete = onRowDelete,
+                            onSwipeRight = {
+                                scope.launch {
+                                    if (drawerState.currentValue != DrawerValue.Open) {
+                                        drawerState.open()
                                     }
-                                },
-                            )
-                        }
+                                }
+                            },
+                        )
                     }
                 }
 
