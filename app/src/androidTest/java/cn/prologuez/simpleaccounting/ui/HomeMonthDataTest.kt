@@ -104,10 +104,27 @@ class HomeMonthDataTest {
         assertTrue(currentState().isEmpty)
     }
 
+    @Test
+    fun `分类删除后历史账目仍显示原分类名`() = runBlocking {
+        categoryRepository.ensureSeeded()
+        val food = categoryRepository.categoriesOf(EntryType.EXPENSE).first { it.name == "吃饭" }
+        entryRepository.add(
+            type = EntryType.EXPENSE,
+            amountCents = 3_200L,
+            categoryId = food.id,
+            occurredOn = LocalDate.of(2026, 9, 11),
+        )
+
+        categoryRepository.archive(food.id)
+
+        assertEquals("吃饭", currentState().rows.single().categoryName)
+    }
+
     /** 走一遍界面会用到的取数链路：数据库 Flow -> 领域记录 -> 界面状态。 */
     private suspend fun currentState(): HomeUiState = buildHomeUiState(
         month = september,
         entries = entryRepository.observeMonth(september).first().toRecords(),
-        categoryNames = categoryRepository.observeAll().first().associate { it.id to it.name },
+        categoryNames = categoryRepository.observeAllIncludingArchived().first()
+            .associate { it.id to it.name },
     )
 }

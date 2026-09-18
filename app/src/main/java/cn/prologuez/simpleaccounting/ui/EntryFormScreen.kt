@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,12 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import cn.prologuez.simpleaccounting.SimpleAccountingApp
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
 import cn.prologuez.simpleaccounting.ui.theme.SimpleAccountingTheme
@@ -66,27 +66,11 @@ import java.time.format.DateTimeFormatter
  */
 @Composable
 fun EntryFormScreen(
-    entryId: Long?,
-    defaultDate: LocalDate,
+    viewModel: EntryFormViewModel,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val container = remember(context) {
-        (context.applicationContext as SimpleAccountingApp).container
-    }
-    val viewModel: EntryFormViewModel = viewModel(
-        key = "entry-form",
-        factory = EntryFormViewModel.factory(
-            entryRepository = container.entryRepository,
-            categoryRepository = container.categoryRepository,
-            lastUsedCategoryStore = container.lastUsedCategoryStore,
-        ),
-    )
     val state by viewModel.state.collectAsState()
-
-    // 每次进入表单都重置一次；表单离开组合后被重新打开时这段会再跑一遍
-    LaunchedEffect(entryId, defaultDate) { viewModel.open(entryId, defaultDate) }
 
     LaunchedEffect(state.isFinished) {
         if (state.isFinished) onClose()
@@ -101,6 +85,9 @@ fun EntryFormScreen(
         onNoteChange = viewModel::onNoteChange,
         onDateChange = viewModel::onDateChange,
         onToday = viewModel::onToday,
+        onAddCategory = viewModel::onAddCategory,
+        onDeleteCategory = viewModel::onDeleteCategory,
+        onCategoryErrorClear = viewModel::onCategoryErrorClear,
         onSave = viewModel::onSave,
         onClose = onClose,
         modifier = modifier,
@@ -116,11 +103,15 @@ private fun EntryFormContent(
     onNoteChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
     onToday: () -> Unit,
+    onAddCategory: (String) -> Unit,
+    onDeleteCategory: (Long) -> Unit,
+    onCategoryErrorClear: () -> Unit,
     onSave: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
+    var showCategoryManager by remember { mutableStateOf(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -142,17 +133,22 @@ private fun EntryFormContent(
                     .padding(horizontal = 16.dp.scaled()),
             ) {
                 AmountSection(state = state, onTypeChange = onTypeChange)
-                CategorySection(state = state, onCategorySelect = onCategorySelect)
+                CategorySection(
+                    state = state,
+                    onCategorySelect = onCategorySelect,
+                    onManageClick = { showCategoryManager = true },
+                )
 
-                SectionLabel(text = "描述（可选）", modifier = Modifier.padding(top = 16.dp.scaled()))
+                SectionLabel(text = "描述", modifier = Modifier.padding(top = 16.dp.scaled()))
                 OutlinedTextField(
                     value = state.note,
                     onValueChange = onNoteChange,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp.scaled()),
-                    singleLine = true,
-                    placeholder = { Text("午饭、地铁……") },
+                    singleLine = false,
+                    minLines = 2,
+                    // placeholder = { Text("这笔钱做了什么/打算做什么呢...") },
                 )
 
                 SectionLabel(text = "日期", modifier = Modifier.padding(top = 16.dp.scaled()))
@@ -163,11 +159,24 @@ private fun EntryFormContent(
                     OutlinedButton(onClick = { showDatePicker = true }) {
                         Text(text = formatFullDateLabel(state.date))
                     }
-                    // 看历史月份记账时日期会落在那个月，用「今天」一键切回
+                    // 看历史月份记账时日期会落在那个月，用「切回今天」一键切回
                     if (state.date != state.today) {
                         Spacer(modifier = Modifier.width(8.dp.scaled()))
-                        TextButton(onClick = onToday) { Text("今天") }
+                        TextButton(onClick = onToday) { Text("切回今天") }
                     }
+                }
+
+                if (state.isEditing && state.createdAtMillis != null) {
+                    HorizontalDivider(modifier = Modifier.padding(top = 20.dp.scaled()))
+                    Spacer(modifier = Modifier.height(12.dp.scaled()))
+                    TimestampLine(
+                        label = "添加时间",
+                        value = formatEntryTime(state.createdAtMillis),
+                    )
+                    TimestampLine(
+                        label = "最后更新",
+                        value = formatEntryTime(state.updatedAtMillis ?: state.createdAtMillis),
+                    )
                 }
 
                 if (state.errorMessage != null) {
@@ -193,6 +202,21 @@ private fun EntryFormContent(
         )
     }
 
+    if (showCategoryManager) {
+        CategoryManagerDialog(
+            type = state.type,
+            categories = state.categories.filterNot { it.isArchived },
+            selectedCategoryId = state.selectedCategoryId,
+            error = state.categoryError,
+            onAdd = onAddCategory,
+            onDelete = onDeleteCategory,
+            onErrorClear = onCategoryErrorClear,
+            onDismiss = {
+                showCategoryManager = false
+                onCategoryErrorClear()
+            },
+        )
+    }
 }
 
 /**
@@ -347,9 +371,16 @@ private fun TypeSegment(
 private fun CategorySection(
     state: EntryFormUiState,
     onCategorySelect: (Long) -> Unit,
+    onManageClick: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp.scaled())) {
-        SectionLabel(text = "分类")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionLabel(text = "分类", modifier = Modifier.weight(1f))
+            TextButton(onClick = onManageClick) { Text("管理") }
+        }
         // FlowRow 而不是横向滚动：系统字体放大时标签换行显示，
         // 不会出现「其它」被右边缘裁掉、又看不出可以横向滑的情况
         FlowRow(
@@ -391,9 +422,170 @@ private fun CategoryChip(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = option.name,
+            text = option.displayName,
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun TimestampLine(
+    label: String,
+    value: String,
+) {
+    val muted = LocalAppColors.current.secondaryText.copy(alpha = 0.72f)
+    Row(
+        modifier = Modifier.padding(vertical = 2.dp.scaled()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = muted,
+            modifier = Modifier.width(64.dp.scaled()),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            color = muted,
+        )
+    }
+}
+
+@Composable
+private fun CategoryManagerDialog(
+    type: EntryType,
+    categories: List<CategoryOption>,
+    selectedCategoryId: Long?,
+    error: String?,
+    onAdd: (String) -> Unit,
+    onDelete: (Long) -> Unit,
+    onErrorClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var newName by remember { mutableStateOf("") }
+    var pendingAddName by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<CategoryOption?>(null) }
+    val typeLabel = if (type == EntryType.EXPENSE) "支出" else "收入"
+
+    LaunchedEffect(categories, pendingAddName) {
+        val pending = pendingAddName ?: return@LaunchedEffect
+        if (categories.any { it.name == pending }) {
+            newName = ""
+            pendingAddName = null
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("管理${typeLabel}分类") },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = {
+                        newName = it
+                        if (error != null) onErrorClear()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("新分类名称") },
+                    trailingIcon = {
+                        TextButton(
+                            onClick = {
+                                pendingAddName = newName.trim()
+                                onAdd(newName)
+                            },
+                            enabled = newName.isNotBlank(),
+                        ) {
+                            Text("添加")
+                        }
+                    },
+                )
+                if (error != null) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp.scaled()),
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp.scaled()))
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 320.dp.scaled())
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    categories.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp.scaled()),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = option.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (option.id == selectedCategoryId) {
+                                Text(
+                                    text = "当前",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LocalAppColors.current.secondaryText,
+                                )
+                            }
+                            TextButton(
+                                onClick = { pendingDelete = option },
+                                enabled = categories.size > 1,
+                            ) {
+                                Text(
+                                    text = "删除",
+                                    color = if (categories.size > 1) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        LocalAppColors.current.secondaryText
+                                    },
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp.scaled()))
+                Text(
+                    text = "删除采用归档，历史账目仍保留分类名。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalAppColors.current.secondaryText,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
+        },
+    )
+
+    pendingDelete?.let { option ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("确定删除分类吗？") },
+            text = { Text("「${option.name}」删除后将不再出现在新账目里，历史记录不受影响。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDelete(option.id)
+                        pendingDelete = null
+                    },
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            },
         )
     }
 }
@@ -526,6 +718,9 @@ private fun EntryFormPreview() {
             onNoteChange = {},
             onDateChange = {},
             onToday = {},
+            onAddCategory = {},
+            onDeleteCategory = {},
+            onCategoryErrorClear = {},
             onSave = {},
             onClose = {},
         )

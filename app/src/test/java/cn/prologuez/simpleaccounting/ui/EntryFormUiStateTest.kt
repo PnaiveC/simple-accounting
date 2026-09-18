@@ -1,6 +1,7 @@
 package cn.prologuez.simpleaccounting.ui
 
 import cn.prologuez.simpleaccounting.domain.EntryType
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -60,5 +61,23 @@ class EntryFormUiStateTest {
         val state = ready.copy(amountInput = "10", type = EntryType.INCOME)
 
         assertTrue(state.canSave)
+    }
+
+    @Test
+    fun `记录时间按本地时区显示到分钟`() {
+        assertEquals(
+            "2026-09-18 14:32",
+            formatEntryTime(
+                millis = 1_789_713_120_000L,
+                zoneId = ZoneId.of("Asia/Shanghai"),
+            ),
+        )
+    }
+
+    @Test
+    fun `已删除分类在编辑时带明确标记`() {
+        val option = CategoryOption(id = 7L, name = "旧分类", isArchived = true)
+
+        assertEquals("旧分类（已删除）", option.displayName)
     }
 }

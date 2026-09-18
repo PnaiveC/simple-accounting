@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">节流记账</string>
+    <string name="startup_slogan_cn">勤开源，俭节流</string>
+    <string name="startup_slogan_en">Increase income,decrease expenses.</string>
 </resources>

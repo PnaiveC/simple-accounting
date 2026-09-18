@@ -1,7 +1,7 @@
 # v1 任务拆分
 
 > 配套文档：[`../plan.md`](../plan.md)、[`v1-requirements.md`](v1-requirements.md)
-> 状态：T0–T8 已完成并合并提交；T9 已产出 debug APK，待真机使用检验
+> 状态：T0–T5 已提交；T6 已完成待验收；T7 起未开工
 > 纪律：一次只做一个任务；每个任务完成→自测通过→用户验收→提交 git（一次提交只做一件事）
 
 ## 里程碑
@@ -100,23 +100,16 @@
 - 测试：JVM 单测 47 项、模拟器 instrumented 测试 29 项全部通过（新增 `HomeViewModelTest` 3 项覆盖月份切换与跨月不串；`HomeUiStateTest` 补 2 项默认日期规则；`EntryFormViewModelTest` 补 2 项历史月份默认日期与「今天」）
 - 界面验证：模拟器真实操作——切到 2026-08 只显示 8 月账目（合计 12.80），在该月记一笔 5.00 后落在 08-12，合计变 17.80
 
-### T7 + T8（2026-09-12，按用户要求合并推进）
+### 使用反馈修复（2026-09-18）
 
-- 按用户要求 T7、T8 合并推进，并与 v1 收口改动合并为一次提交（2026-09-12）
-- **主题（T7）**：新增 `ThemeMode` 三态与 `resolveDarkTheme()` 纯函数；`DataStoreThemeModeStore` 复用 T4 的偏好文件，`MainActivity` 收集主题流后驱动 `SimpleAccountingTheme`；齿轮打开/关闭左侧设置抽屉
-- **设置面板**：`SettingsViewModel` + `ModalNavigationDrawer`；主题提供「随系统 / 浅色 / 深色」，默认随系统；数据区提供「导出 CSV」入口
-- **CSV（T8）**：`EntryCsv` 纯函数生成「日期、类型、分类、描述、金额」，金额用 ASCII 正负号，文本字段按 CSV 规则转义；导出全部账目（分类名含已归档分类），写文件时带 UTF-8 BOM
-- **打开 / 分享**：`CsvExporter` 写 `cache/exports/simple-accounting-时间戳.csv`，通过 FileProvider + `ACTION_SEND` 打开系统「打开或分享 CSV」面板；Manifest 增加 provider，无需存储权限
-- 测试：JVM 单测 54 项、模拟器 instrumented 测试 34 项全部通过（新增 `ThemeModeTest` 3 项、`EntryCsvTest` 4 项、`ThemeModeStoreTest` 2 项、`CsvExporterTest` 2 项、`SettingsViewModelTest` 1 项）
-- 界面验证：模拟器真实操作——设置抽屉可开合；选深色后偏好文件写入 `DARK`，force-stop 重启后深色仍选中；用收入 5000.00、支出 12.34 两笔演示数据导出 CSV，文件含 2 行日期/类型/分类/描述/金额
-
-### T9（2026-09-12，v1 收口）
-
-- 用户决定 v1 先到此为止，产出 debug APK 供真机使用几天
-- `.\gradlew.bat test assembleDebug` 通过；产物为 `app/build/outputs/apk/debug/app-debug.apk`（`versionName 0.1.0`，debug 签名）
-- 便于下载的副本：`app/build/outputs/apk/debug/simple-accounting-v1-0.1.0-debug.apk`
-- 真机安装：允许「安装未知来源应用」后直接安装，或执行 `adb install -r <apk 路径>`
-- 待用户真机使用反馈后，再决定是否进入 v1.1 或补正式签名
+- **保存后再次新增一闪而过**：`EntryFormViewModel` 由首页持有，打开表单前先同步调用 `open()` 重置状态，不再复用上一次的 `isFinished` 与输入。模拟器实测「保存 → 再点 +」会稳定停留在新建表单。
+- **编辑页时间信息**：编辑已有账目时显示添加时间与最后更新时间；磁盘中的 `createdAt` / `updatedAt` 通过 `EntryRecord` 传到界面。
+- **描述显示**：表单描述框改为初始两行、随内容自动增高换行；首页列表描述最多两行并用省略号收尾。
+- **加载界面**：Android 12+ 系统启动页用方形安全区内的「勤开源，俭节流 / Increase income,decrease expenses.」品牌图替代安卓机器人；首帧后进入原生 XML 启动页，保持至少 1.4 秒错位浮动动画再交给 Compose 首页。首页切月读取时复用 Compose 文字动画。
+- **分类管理**：表单分类区增加「管理」入口，可按当前收支类型新增分类、二次确认后删除分类；删除采用归档，首页、编辑页与 CSV 仍保留历史分类名。
+- **右滑设置**：在首页记录区域右滑打开设置抽屉，左滑删除手势保持独立。
+- **顶部收支视觉降噪**：合计字号调小、间距收紧，减少对列表内容的注意力抢占。
+- 测试：JVM 单测 56 项、模拟器 instrumented 测试 42 项全部通过；`assembleDebug` 通过并完成模拟器安装、启动与关键交互冒烟验证。
 
 ### 测试节奏调整（2026-09-12，用户要求）
 

@@ -30,6 +30,8 @@ class MappersTest {
         assertEquals(1L, record.categoryId)
         assertEquals("午饭", record.note)
         assertEquals(LocalDate.of(2026, 9, 11), record.date)
+        assertEquals(0L, record.createdAtMillis)
+        assertEquals(0L, record.updatedAtMillis)
     }
 
     @Test

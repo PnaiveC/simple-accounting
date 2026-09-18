@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -35,6 +36,7 @@ class EntryFormViewModelTest {
     private lateinit var viewModel: EntryFormViewModel
 
     private val today = LocalDate.of(2026, 9, 11)
+    private var nowMillis = 1_000L
 
     @Before
     fun setUp() = runBlocking {
@@ -42,7 +44,7 @@ class EntryFormViewModelTest {
             ApplicationProvider.getApplicationContext(),
             SimpleAccountingDatabase::class.java,
         ).build()
-        entryRepository = EntryRepository(database.entryDao())
+        entryRepository = EntryRepository(database.entryDao(), now = { nowMillis })
         categoryRepository = CategoryRepository(database.categoryDao())
         categoryRepository.ensureSeeded()
         viewModel = EntryFormViewModel(
@@ -110,6 +112,67 @@ class EntryFormViewModelTest {
         assertEquals("32.5", state.amountInput)
         assertEquals("地铁", state.note)
         assertEquals(LocalDate.of(2026, 9, 3), state.date)
+    }
+
+    @Test
+    fun `编辑已有账目时显示添加时间与最后更新时间`() = runBlocking {
+        val id = entryRepository.add(
+            type = EntryType.EXPENSE,
+            amountCents = 3_250L,
+            categoryId = categoryIdOf("交通"),
+            occurredOn = LocalDate.of(2026, 9, 3),
+        )
+        nowMillis = 2_000L
+        entryRepository.update(
+            entryId = id,
+            type = EntryType.EXPENSE,
+            amountCents = 3_250L,
+            categoryId = categoryIdOf("交通"),
+            occurredOn = LocalDate.of(2026, 9, 3),
+            note = "地铁",
+        )
+
+        viewModel.open(id)
+        val state = awaitState { !it.isLoading }
+
+        assertEquals(1_000L, state.createdAtMillis)
+        assertEquals(2_000L, state.updatedAtMillis)
+    }
+
+    @Test
+    fun `可以新增与删除分类`() = runBlocking {
+        viewModel.open(null)
+        awaitState { !it.isLoading }
+
+        viewModel.onAddCategory("咖啡")
+        val added = awaitState { state -> state.categories.any { it.name == "咖啡" } }
+        val addedId = added.categories.first { it.name == "咖啡" }.id
+        assertEquals(addedId, added.selectedCategoryId)
+
+        viewModel.onDeleteCategory(addedId)
+        val deleted = awaitState { state -> state.categories.none { it.id == addedId } }
+
+        assertTrue(deleted.categories.isNotEmpty())
+    }
+
+    @Test
+    fun `编辑已归档分类的历史账目时仍显示原分类名`() = runBlocking {
+        val foodId = categoryIdOf("吃饭")
+        val id = entryRepository.add(
+            type = EntryType.EXPENSE,
+            amountCents = 3_250L,
+            categoryId = foodId,
+            occurredOn = LocalDate.of(2026, 9, 3),
+        )
+        categoryRepository.archive(foodId)
+
+        viewModel.open(id)
+        val state = awaitState { !it.isLoading }
+
+        val option = state.categories.first { it.id == foodId }
+        assertTrue(option.isArchived)
+        assertEquals("吃饭（已删除）", option.displayName)
+        assertNotNull(state.selectedCategoryId)
     }
 
     @Test

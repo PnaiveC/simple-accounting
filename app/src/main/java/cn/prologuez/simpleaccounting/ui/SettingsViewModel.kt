@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * 设置面板状态（T7/T8）：主题三态持久化，CSV 内容从数据库现读现生成。
+ * 设置面板状态：主题三态持久化，CSV 内容从数据库现读现生成。
  */
 class SettingsViewModel(
     private val themeModeStore: ThemeModeStore,

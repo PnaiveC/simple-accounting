@@ -15,4 +15,6 @@ data class EntryRecord(
     val categoryId: Long,
     val note: String,
     val date: LocalDate,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
 )

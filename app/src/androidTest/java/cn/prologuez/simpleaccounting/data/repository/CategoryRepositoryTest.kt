@@ -9,6 +9,8 @@ import cn.prologuez.simpleaccounting.domain.EntryType
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,5 +62,46 @@ class CategoryRepositoryTest {
 
         assertEquals("其它", repository.defaultCategoryOf(EntryType.EXPENSE)?.name)
         assertEquals("其它", repository.defaultCategoryOf(EntryType.INCOME)?.name)
+    }
+
+    @Test
+    fun `可以新增分类并排在末尾`() = runBlocking {
+        repository.ensureSeeded()
+
+        val id = repository.add(EntryType.EXPENSE, "咖啡")
+
+        val categories = repository.categoriesOf(EntryType.EXPENSE)
+        assertEquals("咖啡", categories.last().name)
+        assertEquals(id, categories.last().id)
+    }
+
+    @Test
+    fun `同名分类不能重复添加`() = runBlocking {
+        repository.ensureSeeded()
+
+        val error = runCatching { repository.add(EntryType.EXPENSE, "吃饭") }
+
+        assertTrue(error.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun `删除分类采用归档并保留历史名称`() = runBlocking {
+        repository.ensureSeeded()
+        val id = repository.add(EntryType.EXPENSE, "咖啡")
+
+        repository.archive(id)
+
+        assertFalse(repository.categoriesOf(EntryType.EXPENSE).any { it.id == id })
+        assertTrue(repository.getAll().first { it.id == id }.isArchived)
+    }
+
+    @Test
+    fun `每种收支至少保留一个分类`() = runBlocking {
+        repository.ensureSeeded()
+        val incomeCategoryId = repository.categoriesOf(EntryType.INCOME).single().id
+
+        val error = runCatching { repository.archive(incomeCategoryId) }
+
+        assertTrue(error.exceptionOrNull() is IllegalArgumentException)
     }
 }

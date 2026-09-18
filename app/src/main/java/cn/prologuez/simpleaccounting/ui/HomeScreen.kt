@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -123,6 +125,14 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             categoryRepository = container.categoryRepository,
         ),
     )
+    val entryFormViewModel: EntryFormViewModel = viewModel(
+        key = "entry-form",
+        factory = EntryFormViewModel.factory(
+            entryRepository = container.entryRepository,
+            categoryRepository = container.categoryRepository,
+            lastUsedCategoryStore = container.lastUsedCategoryStore,
+        ),
+    )
     val themeMode by settingsViewModel.themeMode.collectAsState()
     val scope = rememberCoroutineScope()
 
@@ -134,9 +144,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
 
     if (formEntryId != FORM_CLOSED) {
         EntryFormScreen(
-            entryId = formEntryId.takeIf { it != FORM_NEW_ENTRY },
-            // 看历史月份时记一笔，日期默认落在那个月（plan.md 的月份切换规则）
-            defaultDate = defaultEntryDate(state.month, LocalDate.now()),
+            viewModel = entryFormViewModel,
             onClose = { formEntryId = FORM_CLOSED },
             modifier = modifier,
         )
@@ -175,7 +183,15 @@ fun HomeScreen(modifier: Modifier = Modifier) {
                 }
             }
         },
-        onAddClick = { formEntryId = FORM_NEW_ENTRY },
+        onAddClick = {
+            // 打开前先同步重置 ViewModel，避免复用上一次的 isFinished 而一闪而过
+            entryFormViewModel.open(
+                targetEntryId = null,
+                // 看历史月份时记一笔，日期默认落在那个月（plan.md 的月份切换规则）
+                defaultDate = defaultEntryDate(state.month, LocalDate.now()),
+            )
+            formEntryId = FORM_NEW_ENTRY
+        },
         onMonthSelect = { month ->
             viewModel.showMonth(month)
             openedRowId = NO_ROW
@@ -186,6 +202,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
                 selectedIds = toggleSelection(selectedIds, id)
             } else {
                 openedRowId = NO_ROW
+                entryFormViewModel.open(targetEntryId = id)
                 formEntryId = id
             }
         },
@@ -292,8 +309,10 @@ private fun HomeContent(
                         .weight(1f)
                         .padding(horizontal = 16.dp),
                 ) {
-                    // 首次读取期间留白，避免先闪一下「本月还没有账目」
-                    if (!state.isLoading) {
+                    // 首次读取期间显示品牌加载文案，避免先闪一下「本月还没有账目」
+                    if (state.isLoading) {
+                        LoadingScreen()
+                    } else {
                         if (state.isEmpty) {
                             EmptyHint(monthLabel = formatMonthLabel(state.month))
                         } else {
@@ -305,6 +324,13 @@ private fun HomeContent(
                                 onRowLongPress = onRowLongPress,
                                 onRowOpenChange = onRowOpenChange,
                                 onRowDelete = onRowDelete,
+                                onSwipeRight = {
+                                    scope.launch {
+                                        if (drawerState.currentValue != DrawerValue.Open) {
+                                            drawerState.open()
+                                        }
+                                    }
+                                },
                             )
                         }
                     }
@@ -349,7 +375,7 @@ private fun HomeContent(
 }
 
 /**
- * 顶部栏：月份居中，齿轮固定在左侧，底部用分隔线与内容区隔开。
+ * 顶部栏：月份居中，设置固定在左侧，底部用分隔线与内容区隔开。
  *
  * 用 statusBarsPadding() 避让系统状态栏，否则顶栏内容会与状态栏（时间、电量）重叠。
  */
@@ -394,7 +420,7 @@ private fun HomeTopBar(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(text = "⚙", style = MaterialTheme.typography.titleLarge)
+                Text(text = "⩸", style = MaterialTheme.typography.titleLarge)
             }
         }
         HorizontalDivider()
@@ -409,9 +435,10 @@ private fun MonthSummary(totals: MonthTotals) {
     val appColors = LocalAppColors.current
     Column(
         modifier = Modifier.padding(
-            start = 16.dp,
-            end = 16.dp,
-            top = 16.dp.scaled(),
+            start = 24.dp,
+            end = 24.dp,
+            top = 10.dp.scaled(),
+            bottom = 6.dp.scaled(),
         ),
     ) {
         SummaryLine(label = "收入", value = totals.incomeText(), color = appColors.income)
@@ -427,18 +454,18 @@ private fun SummaryLine(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = 2.dp.scaled()),
+        modifier = Modifier.padding(vertical = 1.dp.scaled()),
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodySmall,
             color = LocalAppColors.current.secondaryText,
         )
-        Spacer(modifier = Modifier.width(12.dp.scaled()))
+        Spacer(modifier = Modifier.width(10.dp.scaled()))
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
             color = color,
         )
     }
@@ -453,6 +480,7 @@ private fun EntryList(
     onRowLongPress: (Long) -> Unit,
     onRowOpenChange: (Long, Boolean) -> Unit,
     onRowDelete: (Long) -> Unit,
+    onSwipeRight: () -> Unit,
 ) {
     val selectionMode = selectedIds.isNotEmpty()
 
@@ -471,6 +499,7 @@ private fun EntryList(
                 onClick = { onRowClick(row.id) },
                 onLongPress = { onRowLongPress(row.id) },
                 onDelete = { onRowDelete(row.id) },
+                onSwipeRight = onSwipeRight,
             )
         }
     }
@@ -494,13 +523,16 @@ private fun EntryRowItem(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     onDelete: () -> Unit,
+    onSwipeRight: () -> Unit,
 ) {
     val appColors = LocalAppColors.current
     val actionWidth = ACTION_WIDTH.scaled()
     // 左滑要把「编辑 + 删除」两个按钮全部推出来，所以可滑动的距离是两个按钮的宽度和
     val actionsWidthPx = with(LocalDensity.current) { (actionWidth * ACTION_COUNT).toPx() }
     val offset = remember { Animatable(0f) }
+    var rightDragDistance by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
+    val rightSwipeThresholdPx = with(LocalDensity.current) { RIGHT_SWIPE_THRESHOLD.toPx() }
 
     // 关闭其它行、或进入多选态时，把这一行收回原位
     LaunchedEffect(isOpen, isSelectionMode) {
@@ -530,14 +562,34 @@ private fun EntryRowItem(
                 .pointerInput(isSelectionMode) {
                     if (isSelectionMode) return@pointerInput
                     detectHorizontalDragGestures(
+                        onDragStart = { rightDragDistance = 0f },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
-                            scope.launch {
-                                offset.snapTo((offset.value + dragAmount).coerceIn(-actionsWidthPx, 0f))
+                            if (dragAmount > 0f && offset.value == 0f) {
+                                rightDragDistance += dragAmount
+                            } else {
+                                rightDragDistance = 0f
+                                scope.launch {
+                                    offset.snapTo(
+                                        (offset.value + dragAmount).coerceIn(-actionsWidthPx, 0f),
+                                    )
+                                }
                             }
                         },
-                        onDragEnd = { settle(offset.value, actionsWidthPx, scope, offset, onOpenChange) },
-                        onDragCancel = { settle(offset.value, actionsWidthPx, scope, offset, onOpenChange) },
+                        onDragEnd = {
+                            if (rightDragDistance >= rightSwipeThresholdPx) {
+                                rightDragDistance = 0f
+                                scope.launch { offset.snapTo(0f) }
+                                onSwipeRight()
+                            } else {
+                                rightDragDistance = 0f
+                                settle(offset.value, actionsWidthPx, scope, offset, onOpenChange)
+                            }
+                        },
+                        onDragCancel = {
+                            rightDragDistance = 0f
+                            settle(offset.value, actionsWidthPx, scope, offset, onOpenChange)
+                        },
                     )
                 }
                 .pointerInput(isSelectionMode, isOpen) {
@@ -566,6 +618,8 @@ private fun EntryRowItem(
                         text = row.note,
                         style = MaterialTheme.typography.bodySmall,
                         color = appColors.secondaryText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1020,7 +1074,7 @@ private fun EntryType.amountColor(appColors: AppColors): Color = when (this) {
     EntryType.EXPENSE -> appColors.expense
 }
 
-private val RESERVED_BOTTOM_HEIGHT = 96.dp
+private val RESERVED_BOTTOM_HEIGHT = 120.dp
 
 /** 侧边设置面板宽度。 */
 private val SETTINGS_DRAWER_WIDTH = 300.dp
@@ -1030,6 +1084,9 @@ private val ACTION_WIDTH = 56.dp
 
 /** 左滑露出的按钮个数。 */
 private const val ACTION_COUNT = 1
+
+/** 记录区右滑打开设置的触发距离。 */
+private val RIGHT_SWIPE_THRESHOLD = 72.dp
 
 private const val MONTHS_IN_YEAR = 12
 private const val MONTH_GRID_COLUMNS = 3

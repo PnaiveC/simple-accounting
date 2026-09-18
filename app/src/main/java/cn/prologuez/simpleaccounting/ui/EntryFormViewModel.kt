@@ -60,7 +60,7 @@ class EntryFormViewModel(
 
     private suspend fun load() {
         categoryRepository.ensureSeeded()
-        allCategories = categoryRepository.observeAll().first()
+        allCategories = categoryRepository.observeAllIncludingArchived().first()
 
         val currentEntryId = entryId
         if (currentEntryId == null) {
@@ -69,7 +69,7 @@ class EntryFormViewModel(
                 it.copy(
                     isLoading = false,
                     type = type,
-                    categories = categoriesOf(type),
+                    categories = activeCategoryOptions(type),
                     selectedCategoryId = defaultCategoryId(type),
                 )
             }
@@ -89,8 +89,10 @@ class EntryFormViewModel(
                 amountInput = Money.formatCentsForInput(entry.amountCents),
                 note = entry.note,
                 date = LocalDate.ofEpochDay(entry.occurredOn),
-                categories = categoriesOf(type),
+                categories = categoryOptionsFor(type, entry.categoryId),
                 selectedCategoryId = entry.categoryId,
+                createdAtMillis = entry.createdAt,
+                updatedAtMillis = entry.updatedAt,
             )
         }
     }
@@ -98,7 +100,13 @@ class EntryFormViewModel(
     fun onTypeChange(type: EntryType) {
         if (type == _state.value.type) return
         viewModelScope.launch {
-            _state.update { it.copy(type = type, categories = categoriesOf(type)) }
+            _state.update {
+                it.copy(
+                    type = type,
+                    categories = activeCategoryOptions(type),
+                    categoryError = null,
+                )
+            }
             _state.update { it.copy(selectedCategoryId = defaultCategoryId(type)) }
         }
     }
@@ -117,6 +125,62 @@ class EntryFormViewModel(
 
     fun onDateChange(date: LocalDate) {
         _state.update { it.copy(date = date) }
+    }
+
+    /** 用户在分类管理里新增当前收支类型的分类。 */
+    fun onAddCategory(name: String) {
+        val type = _state.value.type
+        viewModelScope.launch {
+            runCatching { categoryRepository.add(type, name) }
+                .onSuccess { newCategoryId ->
+                    refreshCategories()
+                    val currentType = _state.value.type
+                    _state.update {
+                        it.copy(
+                            categories = categoryOptionsFor(currentType, newCategoryId),
+                            selectedCategoryId = if (currentType == type) {
+                                newCategoryId
+                            } else {
+                                it.selectedCategoryId
+                            },
+                            categoryError = null,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(categoryError = error.message ?: "添加分类失败") }
+                }
+        }
+    }
+
+    /** 删除分类采用归档，历史账目仍能保留原分类名。 */
+    fun onDeleteCategory(categoryId: Long) {
+        viewModelScope.launch {
+            runCatching { categoryRepository.archive(categoryId) }
+                .onSuccess {
+                    refreshCategories()
+                    val currentType = _state.value.type
+                    val selectedId = if (_state.value.selectedCategoryId == categoryId) {
+                        defaultCategoryId(currentType)
+                    } else {
+                        _state.value.selectedCategoryId
+                    }
+                    _state.update {
+                        it.copy(
+                            categories = categoryOptionsFor(currentType, selectedId),
+                            selectedCategoryId = selectedId,
+                            categoryError = null,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(categoryError = error.message ?: "删除分类失败") }
+                }
+        }
+    }
+
+    fun onCategoryErrorClear() {
+        _state.update { it.copy(categoryError = null) }
     }
 
     /** 「今天」快捷切换。 */
@@ -150,7 +214,7 @@ class EntryFormViewModel(
                     )
                 }
             }.onSuccess {
-                // 记住这次的分类，下次记同一类型时默认选中（plan.md 的验收标准）
+                // 记住这次的分类，下次记同一类型时默认选中
                 lastUsedCategoryStore.set(current.type, categoryId)
                 _state.update { it.copy(isFinished = true) }
             }.onFailure { error ->
@@ -159,13 +223,38 @@ class EntryFormViewModel(
         }
     }
 
-    private fun categoriesOf(type: EntryType): List<CategoryOption> =
-        allCategories.filter { it.type == type.code }.map { CategoryOption(id = it.id, name = it.name) }
+    private suspend fun refreshCategories() {
+        allCategories = categoryRepository.observeAllIncludingArchived().first()
+    }
+
+    private fun activeCategoryOptions(type: EntryType): List<CategoryOption> =
+        allCategories
+            .filter { !it.isArchived && it.type == type.code }
+            .map { CategoryOption(id = it.id, name = it.name) }
+
+    /**
+     * 编辑旧账目时，如果原分类已被删除，额外追加一个只读展示用的「（已删除）」选项，
+     * 避免用户打开编辑页后看不到原本的分类。
+     */
+    private fun categoryOptionsFor(
+        type: EntryType,
+        selectedCategoryId: Long?,
+    ): List<CategoryOption> {
+        val active = activeCategoryOptions(type)
+        if (selectedCategoryId == null || active.any { it.id == selectedCategoryId }) return active
+        val archived = allCategories.firstOrNull {
+            it.id == selectedCategoryId && it.type == type.code && it.isArchived
+        } ?: return active
+        return active + CategoryOption(id = archived.id, name = archived.name, isArchived = true)
+    }
 
     /** 默认分类：优先「上次用过的」，没有再用兜底的「其它」。 */
     private suspend fun defaultCategoryId(type: EntryType): Long? {
         val lastUsed = lastUsedCategoryStore.get(type)
-        if (lastUsed != null && allCategories.any { it.id == lastUsed && it.type == type.code }) {
+        if (
+            lastUsed != null &&
+            allCategories.any { it.id == lastUsed && it.type == type.code && !it.isArchived }
+        ) {
             return lastUsed
         }
         return categoryRepository.defaultCategoryOf(type)?.id

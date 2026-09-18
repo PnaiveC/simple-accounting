@@ -38,7 +38,7 @@ class HomeViewModel(
         .flatMapLatest { month ->
             combine(
                 entryRepository.observeMonth(month),
-                categoryRepository.observeAll(),
+                categoryRepository.observeAllIncludingArchived(),
             ) { entries, categories ->
                 buildHomeUiState(
                     month = month,

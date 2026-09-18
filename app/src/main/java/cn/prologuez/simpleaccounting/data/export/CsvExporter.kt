@@ -9,7 +9,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * 把 CSV 写到应用缓存目录，再通过分享面板交给其它应用打开/保存（T8）。
+ * 把 CSV 写到应用缓存目录，再通过分享面板交给其它应用打开/保存
  *
  * 用 FileProvider 暴露文件，不申请存储权限；分享面板里的文件管理器、
  * 网盘或邮件应用都可以直接读取这份导出文件。

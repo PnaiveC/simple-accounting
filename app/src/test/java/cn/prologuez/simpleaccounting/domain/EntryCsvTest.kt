@@ -73,5 +73,7 @@ class EntryCsvTest {
         categoryId = if (type == EntryType.INCOME) 20L else 10L,
         note = note,
         date = LocalDate.parse(date),
+        createdAtMillis = 0L,
+        updatedAtMillis = 0L,
     )
 }

@@ -132,5 +132,7 @@ class HomeUiStateTest {
         categoryId = categoryId,
         note = note,
         date = date,
+        createdAtMillis = 0L,
+        updatedAtMillis = 0L,
     )
 }

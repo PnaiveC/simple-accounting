@@ -12,6 +12,9 @@ class CategoryRepository(
 
     fun observeAll(): Flow<List<CategoryEntity>> = categoryDao.observeAll()
 
+    fun observeAllIncludingArchived(): Flow<List<CategoryEntity>> =
+        categoryDao.observeAllIncludingArchived()
+
     /** 含已归档分类，供 CSV 导出还原历史账目的分类名。 */
     suspend fun getAll(): List<CategoryEntity> = categoryDao.getAll()
 
@@ -31,5 +34,49 @@ class CategoryRepository(
      */
     suspend fun defaultCategoryOf(type: EntryType): CategoryEntity? =
         categoryDao.findByName(DefaultCategories.FALLBACK_NAME, type.code)
+            ?.takeUnless { it.isArchived }
             ?: categoryDao.getByType(type.code).firstOrNull()
+
+    /**
+     * 新增分类；同名已归档分类会恢复，避免用户删除后重新添加时出现两个同名项。
+     *
+     * @return 分类 id
+     */
+    suspend fun add(type: EntryType, name: String): Long {
+        val normalized = name.trim()
+        require(normalized.isNotEmpty()) { "分类名称不能为空" }
+        require(normalized.length <= MAX_CATEGORY_NAME_LENGTH) {
+            "分类名称最多 $MAX_CATEGORY_NAME_LENGTH 个字"
+        }
+        require(categoryDao.findActiveByName(normalized, type.code) == null) { "分类已存在" }
+
+        val nextSortOrder = (categoryDao.maxSortOrder(type.code) ?: -1) + 1
+        val archived = categoryDao.findByName(normalized, type.code)?.takeIf { it.isArchived }
+        if (archived != null) {
+            categoryDao.restore(archived.id, nextSortOrder)
+            return archived.id
+        }
+        return categoryDao.insert(
+            CategoryEntity(
+                name = normalized,
+                type = type.code,
+                sortOrder = nextSortOrder,
+            ),
+        )
+    }
+
+    /**
+     * 删除分类。采用归档而不是物理删除，历史账目仍能显示原分类名。
+     * 每种收支类型至少保留一个分类，否则表单会无法保存。
+     */
+    suspend fun archive(categoryId: Long) {
+        val category = requireNotNull(categoryDao.getById(categoryId)) { "分类不存在：$categoryId" }
+        require(!category.isArchived) { "分类已删除" }
+        require(categoryDao.countActiveByType(category.type) > 1) { "每种收支至少保留一个分类" }
+        categoryDao.archive(categoryId)
+    }
+
+    private companion object {
+        const val MAX_CATEGORY_NAME_LENGTH = 12
+    }
 }

@@ -18,6 +18,8 @@ fun EntryEntity.toRecord(): EntryRecord = EntryRecord(
     categoryId = categoryId,
     note = note,
     date = LocalDate.ofEpochDay(occurredOn),
+    createdAtMillis = createdAt,
+    updatedAtMillis = updatedAt,
 )
 
 fun List<EntryEntity>.toRecords(): List<EntryRecord> = map { it.toRecord() }

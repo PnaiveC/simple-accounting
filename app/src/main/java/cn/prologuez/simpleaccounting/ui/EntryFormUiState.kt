@@ -2,13 +2,20 @@ package cn.prologuez.simpleaccounting.ui
 
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.Money
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** 分类标签用的最小信息。 */
 data class CategoryOption(
     val id: Long,
     val name: String,
-)
+    /** 编辑历史账目时，原分类已被删除，仍允许保留并展示。 */
+    val isArchived: Boolean = false,
+) {
+    val displayName: String get() = if (isArchived) "$name（已删除）" else name
+}
 
 /**
  * 自绘数字键盘的按键。
@@ -80,10 +87,15 @@ data class EntryFormUiState(
     val amountInput: String = "",
     val note: String = "",
     val date: LocalDate = LocalDate.now(),
-    /** 打开表单那天的日期，用于「今天」按钮与判断当前日期是否不是今天 */
+    /** 打开表单那天的日期，用于「切回今天」按钮与判断当前日期是否不是今天 */
     val today: LocalDate = LocalDate.now(),
     val categories: List<CategoryOption> = emptyList(),
     val selectedCategoryId: Long? = null,
+    /** 编辑时展示的录入时间与最后修改时间（epoch millis）。 */
+    val createdAtMillis: Long? = null,
+    val updatedAtMillis: Long? = null,
+    /** 分类管理里的错误提示，例如名称重复或不能删掉最后一个分类。 */
+    val categoryError: String? = null,
     val errorMessage: String? = null,
 ) {
     /** 输入换算成的分数；空或非法时为 null。 */
@@ -104,3 +116,11 @@ data class EntryFormUiState(
 
     val canSave: Boolean get() = !isLoading && amountCents != null && selectedCategoryId != null
 }
+
+private val ENTRY_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
+/** 表单里的记录时间显示。传入 zone 便于用固定时区做纯函数测试。 */
+fun formatEntryTime(
+    millis: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String = Instant.ofEpochMilli(millis).atZone(zoneId).format(ENTRY_TIME_FORMAT)
