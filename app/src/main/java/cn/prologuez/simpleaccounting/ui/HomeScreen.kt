@@ -80,6 +80,7 @@ import cn.prologuez.simpleaccounting.ui.theme.AppColors
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
 import cn.prologuez.simpleaccounting.ui.theme.SimpleAccountingTheme
 import cn.prologuez.simpleaccounting.ui.theme.scaled
+import cn.prologuez.simpleaccounting.ui.theme.tabularFigures
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
@@ -279,6 +280,8 @@ private fun HomeContent(
                 HomeTopBar(
                     month = formatMonthLabel(state.month),
                     onMonthClick = { showMonthPicker = true },
+                    onPreviousMonth = { onMonthSelect(state.month.minusMonths(1)) },
+                    onNextMonth = { onMonthSelect(state.month.plusMonths(1)) },
                     onSettingsClick = {
                         scope.launch {
                             if (drawerState.currentValue == DrawerValue.Open) {
@@ -315,7 +318,8 @@ private fun HomeContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .padding(horizontal = 16.dp),
+                        // 金额离屏幕右边缘统一留 20dp，左边 16dp
+                        .padding(start = 16.dp, end = 20.dp),
                 ) {
                     if (state.isEmpty) {
                         EmptyHint(monthLabel = formatMonthLabel(state.month))
@@ -386,7 +390,7 @@ private fun HomeContent(
 }
 
 /**
- * 顶部栏：月份居中，设置固定在左侧，底部用分隔线与内容区隔开。
+ * 顶部栏：月份胶囊居中，两侧是上 / 下月快捷箭头，设置固定在左侧。
  *
  * 用 statusBarsPadding() 避让系统状态栏，否则顶栏内容会与状态栏（时间、电量）重叠。
  */
@@ -394,6 +398,8 @@ private fun HomeContent(
 private fun HomeTopBar(
     month: String,
     onMonthClick: () -> Unit,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
     Column {
@@ -403,22 +409,36 @@ private fun HomeTopBar(
                 .statusBarsPadding()
                 .height(56.dp.scaled()),
         ) {
-            // 月份是「选择月份」的入口，点开是年份 + 月份选择器
             Row(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onMonthClick)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.align(Alignment.Center),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = month, style = MaterialTheme.typography.titleLarge)
-                Spacer(modifier = Modifier.width(4.dp.scaled()))
-                Text(
-                    text = "▾",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = LocalAppColors.current.secondaryText,
-                )
+                MonthStepButton(label = "‹", description = "上个月", onClick = onPreviousMonth)
+                // 月份整体是胶囊按钮，点开是年份 + 月份选择器
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                        .clickable(
+                            onClickLabel = "选择月份",
+                            role = Role.Button,
+                            onClick = onMonthClick,
+                        )
+                        .padding(horizontal = 16.dp.scaled(), vertical = 8.dp.scaled()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = month,
+                        style = MaterialTheme.typography.titleMedium.tabularFigures(),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp.scaled()))
+                    Text(
+                        text = "▾",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LocalAppColors.current.secondaryText,
+                    )
+                }
+                MonthStepButton(label = "›", description = "下个月", onClick = onNextMonth)
             }
             Box(
                 modifier = Modifier
@@ -435,6 +455,32 @@ private fun HomeTopBar(
             }
         }
         HorizontalDivider()
+    }
+}
+
+/** 月份快捷切换箭头。点击区域固定 44dp，比文字本身大得多，避免点不中。 */
+@Composable
+private fun MonthStepButton(
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp.scaled())
+            .clip(CircleShape)
+            .clickable(
+                onClickLabel = description,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleLarge,
+            color = LocalAppColors.current.secondaryText,
+        )
     }
 }
 
@@ -475,7 +521,7 @@ private fun SummaryLine(
         Spacer(modifier = Modifier.width(10.dp.scaled()))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.tabularFigures(),
             fontWeight = FontWeight.Medium,
             color = color,
         )
@@ -494,33 +540,54 @@ private fun EntryList(
     onSwipeRight: () -> Unit,
 ) {
     val selectionMode = selectedIds.isNotEmpty()
+    // 同一天只显示一次日期：分组标题写日期，组内条目的日期列留空但保持对齐
+    val groups = remember(rows) { groupEntriesByDate(rows) }
+    val today = LocalDate.now()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        // 列表滚到底时最后一条不要贴着底部分隔线
-        contentPadding = PaddingValues(bottom = 8.dp.scaled()),
+        contentPadding = PaddingValues(bottom = 10.dp.scaled()),
     ) {
-        items(items = rows, key = { it.id }) { row ->
-            EntryRowItem(
-                row = row,
-                isOpen = row.id == openedRowId,
-                isSelectionMode = selectionMode,
-                isSelected = row.id in selectedIds,
-                onOpenChange = { open -> onRowOpenChange(row.id, open) },
-                onClick = { onRowClick(row.id) },
-                onLongPress = { onRowLongPress(row.id) },
-                onDelete = { onRowDelete(row.id) },
-                onSwipeRight = onSwipeRight,
-            )
+        groups.forEach { group ->
+            item(key = "date-${group.date}") {
+                DateGroupHeader(label = formatDateHeaderLabel(group.date, today))
+            }
+            items(items = group.rows, key = { it.id }) { row ->
+                EntryRowItem(
+                    row = row,
+                    isOpen = row.id == openedRowId,
+                    isSelectionMode = selectionMode,
+                    isSelected = row.id in selectedIds,
+                    onOpenChange = { open -> onRowOpenChange(row.id, open) },
+                    onClick = { onRowClick(row.id) },
+                    onLongPress = { onRowLongPress(row.id) },
+                    onDelete = { onRowDelete(row.id) },
+                    onSwipeRight = onSwipeRight,
+                )
+            }
         }
     }
 }
 
+/** 日期分组标题：「09-18 今天」这样的相对日期；行与行之间的细横线由条目自己画。 */
+@Composable
+private fun DateGroupHeader(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge.tabularFigures(),
+        color = LocalAppColors.current.secondaryText,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp.scaled(), bottom = 2.dp.scaled()),
+    )
+}
+
 /**
- * 一行账目：日期 + 分类 / 描述 + 带符号金额。
+ * 一行账目：分类图标 + 分类 / 描述 + 带符号金额。
  *
- * - 左滑露出「编辑」/「删除」（把行内容左移，动作按钮在右侧底层）
+ * - 左滑露出「删除」（把行内容左移，动作按钮在右侧底层）
  * - 长按进入多选态，右侧出现选择按钮，行内容跟着左移让位
+ * - 日期已经在分组标题里，行内只留占位宽度，保证分类文字对齐
  *
  * 多选态下不响应左滑，避免两种手势打架。
  */
@@ -564,8 +631,8 @@ private fun EntryRowItem(
             )
         }
 
-        // 上层：账目内容，左滑时整体左移
-        Row(
+        // 上层：账目内容 + 底部分隔线，左滑时整体左移
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
@@ -612,38 +679,43 @@ private fun EntryRowItem(
                             if (isSelectionMode) onClick() else onLongPress()
                         },
                     )
-                }
-                .padding(vertical = 12.dp.scaled()),
-            verticalAlignment = Alignment.CenterVertically,
+                },
         ) {
-            Text(
-                text = formatDateLabel(row.date),
-                style = MaterialTheme.typography.labelMedium,
-                color = appColors.secondaryText,
-                modifier = Modifier.width(52.dp.scaled()),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = row.categoryName, style = MaterialTheme.typography.bodyLarge)
-                if (row.note.isNotBlank()) {
-                    Text(
-                        text = row.note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = appColors.secondaryText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp.scaled()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 分组标题已经显示日期，这里留出同样的宽度保证分类对齐
+                Spacer(modifier = Modifier.width(DATE_COLUMN_WIDTH.scaled()))
+                CategoryIcon(categoryName = row.categoryName)
+                Spacer(modifier = Modifier.width(10.dp.scaled()))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = row.categoryName, style = MaterialTheme.typography.bodyLarge)
+                    if (row.note.isNotBlank()) {
+                        Text(
+                            text = row.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = appColors.secondaryText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp.scaled()))
+                Text(
+                    text = row.signedAmountText(),
+                    style = MaterialTheme.typography.titleMedium.tabularFigures(),
+                    fontWeight = FontWeight.SemiBold,
+                    color = row.type.amountColor(appColors),
+                )
+                if (isSelectionMode) {
+                    Spacer(modifier = Modifier.width(12.dp.scaled()))
+                    SelectionIndicator(selected = isSelected)
                 }
             }
-            Text(
-                text = row.signedAmountText(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = row.type.amountColor(appColors),
-            )
-            if (isSelectionMode) {
-                Spacer(modifier = Modifier.width(12.dp.scaled()))
-                SelectionIndicator(selected = isSelected)
-            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -1038,6 +1110,9 @@ private val SETTINGS_DRAWER_WIDTH = 300.dp
 
 /** 左滑露出的删除按钮宽度：只放一个按钮，做窄一点，避免一整块大红影响观感。 */
 private val ACTION_WIDTH = 56.dp
+
+/** 日期列宽度：日期移到分组标题后，组内条目用这个宽度占位，保证分类左对齐。 */
+private val DATE_COLUMN_WIDTH = 52.dp
 
 /** 左滑露出的按钮个数。 */
 private const val ACTION_COUNT = 1

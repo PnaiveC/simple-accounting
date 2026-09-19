@@ -44,18 +44,19 @@ import cn.prologuez.simpleaccounting.domain.budgetLevelOf
 import cn.prologuez.simpleaccounting.domain.budgetRemainingCents
 import cn.prologuez.simpleaccounting.domain.budgetRemainingPercent
 import cn.prologuez.simpleaccounting.domain.budgetUsedFraction
-import cn.prologuez.simpleaccounting.ui.theme.AppColors
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
 import cn.prologuez.simpleaccounting.ui.theme.scaled
+import cn.prologuez.simpleaccounting.ui.theme.tabularFigures
 
 /**
  * 首页底部预算栏（v1.1 的第一项功能）。
  *
  * 两种状态：
- * - 未设置：虚线框加号入口，点开是预算编辑弹窗
- * - 已设置：总额 / 已用百分比 / 进度条 / 剩余（超支时改成「超支 ¥X」）
+ * - 未设置：虚线圆角框 + 大号「＋」+ 灰字「点击添加本月预算」，点开是预算编辑弹窗
+ * - 已设置：本月总预算 / 已用占比进度条 / 当前剩余预算（超支时换成 ⚠️ 提示）
  *
- * 颜色只作辅助，百分比与剩余金额都是文字，色觉障碍用户也读得出来。
+ * 阈值配色（plan.md 预算栏「颜色阈值逻辑」）：剩余 >25% 主色，≤25% 橙字黄条，
+ * 超支深橙。颜色只作辅助，百分比与剩余金额都是文字，色觉障碍用户也读得出来。
  * 底部加 `navigationBarsPadding()`，手势导航条不会盖住这一栏。
  */
 @Composable
@@ -110,42 +111,48 @@ fun BudgetBar(
     }
 }
 
-/** 未设置预算：虚线加号入口。 */
+/** 未设置预算：虚线圆角框 + 大号「＋」+ 灰字提示。 */
 @Composable
 private fun EmptyBudgetEntry(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp.scaled())
+            .height(72.dp.scaled())
             .clip(RoundedCornerShape(12.dp))
             .dashedBorder(color = MaterialTheme.colorScheme.outlineVariant)
             .clickable(
-                onClickLabel = "设置本月预算",
+                onClickLabel = "添加本月预算",
                 role = Role.Button,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "＋ 设置本月预算",
-            style = MaterialTheme.typography.bodyMedium,
-            color = LocalAppColors.current.secondaryText,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "＋",
+                style = MaterialTheme.typography.headlineSmall,
+                color = LocalAppColors.current.secondaryText,
+            )
+            Text(
+                text = "点击添加本月预算",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalAppColors.current.secondaryText,
+            )
+        }
     }
 }
 
-/** 已设置预算：总额 + 已用百分比 + 进度条 + 剩余。整块可点，进编辑弹窗。 */
+/** 已设置预算：总额 + 已用占比 + 进度条 + 剩余（超支时换成 ⚠️ 提示）。整块可点，进编辑弹窗。 */
 @Composable
 private fun BudgetSummary(
     budgetCents: Long,
     spentCents: Long,
     onClick: () -> Unit,
 ) {
-    val appColors = LocalAppColors.current
     val level = budgetLevelOf(budgetCents, spentCents)
-    val accent = level.accentColor(appColors)
     val remainingCents = budgetRemainingCents(budgetCents, spentCents)
     val remainingPercent = budgetRemainingPercent(budgetCents, spentCents)
+    val levelColor = budgetLevelColor(level)
 
     Column(
         modifier = Modifier
@@ -159,8 +166,8 @@ private fun BudgetSummary(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "本月预算 ¥${Money.formatCents(budgetCents)}",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "本月总预算：¥${Money.formatCents(budgetCents)}",
+                style = MaterialTheme.typography.bodyMedium.tabularFigures(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -169,26 +176,32 @@ private fun BudgetSummary(
             Spacer(modifier = Modifier.width(8.dp.scaled()))
             Text(
                 text = "已用 ${100 - remainingPercent}%",
-                style = MaterialTheme.typography.labelLarge,
-                color = accent,
+                style = MaterialTheme.typography.labelLarge.tabularFigures(),
+                color = levelColor,
                 maxLines = 1,
             )
         }
         Spacer(modifier = Modifier.height(6.dp.scaled()))
         BudgetProgressBar(
             fraction = budgetUsedFraction(budgetCents, spentCents),
-            color = accent,
+            color = budgetBarColor(level),
         )
         Spacer(modifier = Modifier.height(6.dp.scaled()))
-        Text(
-            text = if (level == BudgetLevel.OVERSPENT) {
-                "超支 ¥${Money.formatCents(-remainingCents)}"
-            } else {
-                "剩余 ¥${Money.formatCents(remainingCents)}（$remainingPercent%）"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (level == BudgetLevel.NORMAL) appColors.secondaryText else accent,
-        )
+        if (level == BudgetLevel.OVERSPENT) {
+            Text(
+                text = "⚠ 本月已超支 · 剩余 ¥-${Money.formatCents(-remainingCents)}",
+                style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                fontWeight = FontWeight.SemiBold,
+                color = levelColor,
+            )
+        } else {
+            Text(
+                text = "当前剩余预算：¥${Money.formatCents(remainingCents)}",
+                style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                fontWeight = if (level == BudgetLevel.LOW) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (level == BudgetLevel.LOW) levelColor else LocalAppColors.current.secondaryText,
+            )
+        }
     }
 }
 
@@ -260,7 +273,7 @@ private fun BudgetEditorDialog(
                     Spacer(modifier = Modifier.width(6.dp.scaled()))
                     Text(
                         text = input.ifEmpty { "0.00" },
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMedium.tabularFigures(),
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -321,11 +334,20 @@ private fun BudgetEditorDialog(
     )
 }
 
-private fun BudgetLevel.accentColor(appColors: AppColors): Color = when (this) {
-    BudgetLevel.NORMAL -> appColors.expense
-    BudgetLevel.WARNING -> appColors.budgetWarning
-    BudgetLevel.DANGER -> appColors.budgetDanger
-    BudgetLevel.OVERSPENT -> appColors.budgetDanger
+/** 剩余 ≤25% 的文字色：橙，其余用主色。 */
+@Composable
+private fun budgetLevelColor(level: BudgetLevel): Color = when (level) {
+    BudgetLevel.NORMAL -> MaterialTheme.colorScheme.primary
+    BudgetLevel.LOW -> LocalAppColors.current.budgetLowText
+    BudgetLevel.OVERSPENT -> LocalAppColors.current.budgetOverspent
+}
+
+/** 进度条颜色：正常主色 / 预警黄 / 超支深橙。 */
+@Composable
+private fun budgetBarColor(level: BudgetLevel): Color = when (level) {
+    BudgetLevel.NORMAL -> MaterialTheme.colorScheme.primary
+    BudgetLevel.LOW -> LocalAppColors.current.budgetLowBar
+    BudgetLevel.OVERSPENT -> LocalAppColors.current.budgetOverspent
 }
 
 private fun Modifier.dashedBorder(
@@ -350,3 +372,4 @@ private val PROGRESS_HEIGHT = 8.dp
 
 /** 弹窗里的键盘矮一点，避免弹窗整体过高被裁。 */
 private val DIALOG_KEY_HEIGHT = 44.dp
+

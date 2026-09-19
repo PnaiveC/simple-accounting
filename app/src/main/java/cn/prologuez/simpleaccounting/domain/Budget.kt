@@ -1,15 +1,14 @@
 package cn.prologuez.simpleaccounting.domain
 
 /**
- * 预算余量的分档（plan.md / v1.1-tasks.md）。
+ * 预算余量的分档（plan.md 预算栏「颜色阈值逻辑」）。
  *
- * 剩余 ≥30% 正常；<30% 预警；<10% 告警；已经超支单独一档。
+ * 剩余 >25% 正常；剩余 ≤25% 预警；已经超支单独一档。
  * 颜色只是辅助，界面必须同时给出百分比文字或进度条，不能只靠颜色传达状态。
  */
 enum class BudgetLevel {
     NORMAL,
-    WARNING,
-    DANGER,
+    LOW,
     OVERSPENT,
 }
 
@@ -25,9 +24,8 @@ fun budgetLevelOf(totalCents: Long, spentCents: Long): BudgetLevel {
     val remaining = budgetRemainingCents(totalCents, spentCents)
     return when {
         remaining < 0L -> BudgetLevel.OVERSPENT
-        // 用整数比较代替浮点比例：remaining / total < 1/10、< 3/10
-        remaining * 10L < totalCents -> BudgetLevel.DANGER
-        remaining * 10L < totalCents * 3L -> BudgetLevel.WARNING
+        // 用整数比较代替浮点比例：remaining / total <= 1/4
+        remaining * 4L <= totalCents -> BudgetLevel.LOW
         else -> BudgetLevel.NORMAL
     }
 }

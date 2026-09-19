@@ -6,8 +6,8 @@ import org.junit.Test
 /**
  * B2：预算余量与阈值分档的纯逻辑。
  *
- * 口径（plan.md / v1.1-tasks.md）：剩余 ≥30% 正常；<30% 黄色；<10% 红色；
- * 超支单独一档，界面显示「超支 ¥X」。
+ * 口径（plan.md 预算栏「颜色阈值逻辑」）：剩余 >25% 正常；剩余 ≤25% 提醒；
+ * 超支单独一档，界面显示「本月已超支」。
  */
 class BudgetTest {
 
@@ -19,30 +19,23 @@ class BudgetTest {
     }
 
     @Test
-    fun `剩余刚好三成算正常，低于三成转预警`() {
-        assertEquals(BudgetLevel.NORMAL, budgetLevelOf(totalCents = 10_000L, spentCents = 7_000L))
-        assertEquals(BudgetLevel.NORMAL, budgetLevelOf(totalCents = 10_000L, spentCents = 6_999L))
-        assertEquals(BudgetLevel.WARNING, budgetLevelOf(totalCents = 10_000L, spentCents = 7_001L))
+    fun `剩余高于四分之一算正常，到四分之一转提醒`() {
+        assertEquals(BudgetLevel.NORMAL, budgetLevelOf(totalCents = 10_000L, spentCents = 7_400L))
+        assertEquals(BudgetLevel.LOW, budgetLevelOf(totalCents = 10_000L, spentCents = 7_500L))
+        assertEquals(BudgetLevel.LOW, budgetLevelOf(totalCents = 10_000L, spentCents = 7_501L))
     }
 
     @Test
-    fun `剩余刚好一成算预警，低于一成转告警`() {
-        assertEquals(BudgetLevel.WARNING, budgetLevelOf(totalCents = 10_000L, spentCents = 9_000L))
-        assertEquals(BudgetLevel.WARNING, budgetLevelOf(totalCents = 10_000L, spentCents = 8_999L))
-        assertEquals(BudgetLevel.DANGER, budgetLevelOf(totalCents = 10_000L, spentCents = 9_001L))
-    }
-
-    @Test
-    fun `花光预算算告警，超出预算算超支`() {
-        assertEquals(BudgetLevel.DANGER, budgetLevelOf(totalCents = 10_000L, spentCents = 10_000L))
+    fun `花光预算算提醒，超出预算算超支`() {
+        assertEquals(BudgetLevel.LOW, budgetLevelOf(totalCents = 10_000L, spentCents = 10_000L))
         assertEquals(BudgetLevel.OVERSPENT, budgetLevelOf(totalCents = 10_000L, spentCents = 10_001L))
     }
 
     @Test
     fun `一分钱预算也不会因为精度被画错档`() {
-        // 总额 1 分：没花算正常，花光算告警（剩余 0 不算超支）
+        // 总额 1 分：没花算正常，花光算提醒（剩余 0 不算超支）
         assertEquals(BudgetLevel.NORMAL, budgetLevelOf(totalCents = 1L, spentCents = 0L))
-        assertEquals(BudgetLevel.DANGER, budgetLevelOf(totalCents = 1L, spentCents = 1L))
+        assertEquals(BudgetLevel.LOW, budgetLevelOf(totalCents = 1L, spentCents = 1L))
     }
 
     @Test
