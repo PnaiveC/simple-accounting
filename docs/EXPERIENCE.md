@@ -1,15 +1,16 @@
 # EXPERIENCE.md（simple-accounting）
 
-> 交接文档。新会话只读三份：[`../plan.md`](../plan.md)、[`v1.1-tasks.md`](v1.1-tasks.md)、本文件。
-> v1 的历史细节已归档到 [`archive/`](archive/)，非必要不读。
-> 最近更新：2026-09-19（v1.1 细节完善：预算阈值 25%、日期分组列表 + 分类图标、月份胶囊 + 箭头，0.1.3）
+> 交接文档。新会话只读三份：[`../plan.md`](../plan.md)、[`v0.1.3-tasks.md`](v0.1.3-tasks.md)、本文件。
+> 旧版本细节已归档到 [`archive/`](archive/)，非必要不读。
+> 最近更新：2026-09-19（v0.1.3 界面细节完善：预算阈值 25%、日期分组列表 + 分类图标、月份胶囊 + 箭头）
 
 ## 1. 现状
 
 - 目录 `simple-accounting`，**独立 git 仓库**，位于容器目录 `ai-power` 下
-- v1 已完成：debug APK 0.1.0
-- v1.1 已完成（tag `v0.1.2`）：预算栏 + 觉察视图；2026-09-19 按修订后的 plan.md 做细节完善，`versionCode 3` / `versionName 0.1.3`；实施记录见 [`v1.1-tasks.md`](v1.1-tasks.md)
-- 交付 APK：`app/build/outputs/apk/debug/simple-accounting-v1.1-0.1.3-debug.apk`
+- v0.1.0 已完成（tag `v1-mvp`）：记账主闭环 + 主题 + CSV 导出
+- v0.1.2 已完成（tag `v0.1.2`）：预算栏 + 觉察视图
+- v0.1.3 已提交、等真机确认：界面细节完善，`versionCode 3` / `versionName 0.1.3`；实施记录见 [`v0.1.3-tasks.md`](v0.1.3-tasks.md)
+- 交付 APK：`app/build/outputs/apk/debug/simple-accounting-0.1.3-debug.apk`
 - 技术栈：Kotlin + Jetpack Compose + Room + DataStore，Material 3
 - minSdk 26 / compileSdk 与 targetSdk 36 / JDK 21（Zulu）；包名 `cn.prologuez.simpleaccounting`
 
@@ -35,7 +36,7 @@
 | --- | --- |
 | `entries` | id、amountCents（Long，分，恒正）、type（0 支出 / 1 收入）、categoryId、note、occurredOn（epochDay）、createdAt、updatedAt；索引 `occurredOn` |
 | `categories` | id、name、type、sortOrder、isArchived；种子：吃饭/娱乐/交通/生活/其它 |
-| `budgets`（v1.1 起） | `yearMonth`（String，主键，`2026-09`）、amountCents；不存记录或 0 都表示未设置 |
+| `budgets`（v0.1.2 起） | `yearMonth`（String，主键，`2026-09`）、amountCents；不存记录或 0 都表示未设置 |
 | DataStore | `themeMode`（SYSTEM 默认 / LIGHT / DARK）、`lastUsedCategoryId.0` 与 `.1`（按收支类型记住上次分类） |
 
 数据库当前 v2（`MIGRATION_1_2` 只建 `budgets` 表，不重建）。`app/schemas/1.json` 是 v1 迁移测试的输入，`2.json` 是当前版本，**都不要删**；`app/schemas` 已挂进 androidTest assets。
@@ -67,7 +68,7 @@
 
 ## 6. 省 token 的协作约定（实测有效）
 
-- **一个任务一个会话**，结束就提交并开新会话；交接靠 `plan.md` + `v1.1-tasks.md` + 本文件
+- **一个任务一个会话**，结束就提交并开新会话；交接靠 `plan.md` + `v0.1.3-tasks.md` + 本文件
 - **默认不截图**：把模拟器装好最新版、留好数据让用户自己看，回复写「怎么点能看到什么」
 - 必须截图时只截相关区域并缩到一半，一轮 ≤2 张，同一张不重复看
 - **一条命令跑完全链路**（编译 → 测试 → 安装 → 验证），别拆成多次调用
@@ -81,7 +82,8 @@
 | 文档 | 用途 |
 | --- | --- |
 | [`../plan.md`](../plan.md) | 需求主文档：功能范围与样式结论 |
-| [`v1.1-tasks.md`](v1.1-tasks.md) | 当前任务拆分、已确认决策、验收与风险 |
-| [`archive/v1-requirements.md`](archive/v1-requirements.md) | v1 技术方案：金额方案、数据模型、测试与交付细节 |
-| [`archive/v1-tasks.md`](archive/v1-tasks.md) | v1 逐任务实施记录、里程碑、仓库拆分过程 |
+| [`v0.1.3-tasks.md`](v0.1.3-tasks.md) | 当前任务拆分、已确认决策、验收与风险 |
+| [`archive/v0.1.2-tasks.md`](archive/v0.1.2-tasks.md) | v0.1.2 任务与实施记录（预算栏 + 觉察视图） |
+| [`archive/v0.1.0-requirements.md`](archive/v0.1.0-requirements.md) | v0.1.0 技术方案：金额方案、数据模型、测试与交付细节 |
+| [`archive/v0.1.0-tasks.md`](archive/v0.1.0-tasks.md) | v0.1.0 逐任务实施记录、里程碑、仓库拆分过程 |
 | [`../README.md`](../README.md) | 对外简介与文档入口 |
