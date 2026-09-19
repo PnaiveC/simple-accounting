@@ -2,14 +2,14 @@
 
 > 交接文档。新会话只读三份：[`../plan.md`](../plan.md)、[`v1.1-tasks.md`](v1.1-tasks.md)、本文件。
 > v1 的历史细节已归档到 [`archive/`](archive/)，非必要不读。
-> 最近更新：2026-09-18（v1.1 完成：预算栏 + 觉察视图，tag `v0.1.2`）
+> 最近更新：2026-09-19（v1.1 细节完善：预算阈值 25%、日期分组列表 + 分类图标、月份胶囊 + 箭头，0.1.3）
 
 ## 1. 现状
 
 - 目录 `simple-accounting`，**独立 git 仓库**，位于容器目录 `ai-power` 下
 - v1 已完成：debug APK 0.1.0
-- v1.1 已完成：预算栏 + 觉察视图，`versionCode 2` / `versionName 0.1.2`，tag `v0.1.2`；实施记录见 [`v1.1-tasks.md`](v1.1-tasks.md)
-- 交付 APK：`app/build/outputs/apk/debug/simple-accounting-v1.1-0.1.2-debug.apk`
+- v1.1 已完成（tag `v0.1.2`）：预算栏 + 觉察视图；2026-09-19 按修订后的 plan.md 做细节完善，`versionCode 3` / `versionName 0.1.3`；实施记录见 [`v1.1-tasks.md`](v1.1-tasks.md)
+- 交付 APK：`app/build/outputs/apk/debug/simple-accounting-v1.1-0.1.3-debug.apk`
 - 技术栈：Kotlin + Jetpack Compose + Room + DataStore，Material 3
 - minSdk 26 / compileSdk 与 targetSdk 36 / JDK 21（Zulu）；包名 `cn.prologuez.simpleaccounting`
 
@@ -22,6 +22,9 @@
 | 月份 | `YearMonth`，显示与存储统一 `2026-09` |
 | 分类 | 删除＝归档（`isArchived`），历史账目、编辑页、CSV 仍显示原名 |
 | 颜色 | 不作唯一信息载体，收支必须带 `+`/`−` 符号 |
+| 预算阈值 | 剩余 >25% 正常；≤25% 橙字 + 黄条；超支深橙 + ⚠️（2026-09-19 起，取代原来的 30%/10%） |
+| 列表呈现 | 干净背景 + 细横线，同一天只写一次日期（今天 / 昨天 / 09-17），行首是代码画的分类图标 |
+| 金额 | 靠右统一 20dp，等宽数字（`tabularFigures()`）；金额大小、颜色都弱化过，别再加亮色 |
 | `plan.md` | 需求主文档，**未经用户同意不得修改** |
 | 验收 | 模拟器验证 → 出 APK → 用户真机确认 → 才提交 git |
 | 提交 | 一次提交只做一件事，提交信息写清改动与原因 |
