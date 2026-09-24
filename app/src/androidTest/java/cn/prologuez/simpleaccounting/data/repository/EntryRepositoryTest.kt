@@ -41,8 +41,8 @@ class EntryRepositoryTest {
             ApplicationProvider.getApplicationContext(),
             SimpleAccountingDatabase::class.java,
         ).build()
-        entryRepository = EntryRepository(database.entryDao())
-        categoryRepository = CategoryRepository(database.categoryDao())
+        entryRepository = RoomEntryRepository(database.entryDao())
+        categoryRepository = RoomCategoryRepository(database.categoryDao())
         categoryRepository.ensureSeeded()
 
         foodCategoryId = categoryRepository.categoriesOf(EntryType.EXPENSE).first { it.name == "吃饭" }.id

@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
 import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
+import cn.prologuez.simpleaccounting.data.repository.RoomCategoryRepository
+import cn.prologuez.simpleaccounting.data.repository.RoomEntryRepository
 import cn.prologuez.simpleaccounting.data.toRecords
 import cn.prologuez.simpleaccounting.domain.EntryType
 import java.time.LocalDate
@@ -37,8 +39,8 @@ class HomeMonthDataTest {
             ApplicationProvider.getApplicationContext(),
             SimpleAccountingDatabase::class.java,
         ).build()
-        entryRepository = EntryRepository(database.entryDao())
-        categoryRepository = CategoryRepository(database.categoryDao())
+        entryRepository = RoomEntryRepository(database.entryDao())
+        categoryRepository = RoomCategoryRepository(database.categoryDao())
     }
 
     @After
@@ -121,10 +123,15 @@ class HomeMonthDataTest {
     }
 
     /** 走一遍界面会用到的取数链路：数据库 Flow -> 领域记录 -> 界面状态。 */
-    private suspend fun currentState(): HomeUiState = buildHomeUiState(
+    private suspend fun currentState(): HomeUiState = buildMonthOverview(
         month = september,
+        today = SEPTEMBER_TODAY,
         entries = entryRepository.observeMonth(september).first().toRecords(),
         categoryNames = categoryRepository.observeAllIncludingArchived().first()
             .associate { it.id to it.name },
     )
+
+    private companion object {
+        val SEPTEMBER_TODAY = LocalDate.of(2026, 9, 11)
+    }
 }

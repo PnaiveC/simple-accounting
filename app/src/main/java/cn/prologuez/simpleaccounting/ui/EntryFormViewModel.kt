@@ -5,38 +5,40 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
-import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
+import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
-import cn.prologuez.simpleaccounting.data.repository.LastUsedCategoryStore
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.Money
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * 「记一笔 / 编辑」表单。
  *
- * 每次打开表单都调用 [open] 重置状态：ViewModel 会跟着 Activity 存活，
- * 如果不在打开时重置，上一次的金额、输入和「已完成」标记会被下一次打开继承
- * （表现为保存后再点「＋」表单一闪而过）。
+ * 每次打开表单都调用 [open] 重置草稿（金额 / 描述 / 日期）：ViewModel 会跟着 Activity 存活。
+ * 「保存完成了」不是 state 里的标记，而是 [finished] 上的一次性事件——消费一次就关闭表单，
+ * 不会残留到下一次打开（S5）。
  */
 class EntryFormViewModel(
     private val entryRepository: EntryRepository,
-    private val categoryRepository: CategoryRepository,
-    private val lastUsedCategoryStore: LastUsedCategoryStore,
+    private val categoryCatalog: CategoryCatalog,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(EntryFormUiState())
     val state: StateFlow<EntryFormUiState> = _state.asStateFlow()
 
-    private var allCategories: List<CategoryEntity> = emptyList()
+    /** 「保存完成了」一次性事件：界面收到就关表单，消费掉不再重复。 */
+    private val _finished = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val finished: SharedFlow<Unit> = _finished.asSharedFlow()
+
     private var entryId: Long? = null
 
     /**
@@ -59,9 +61,6 @@ class EntryFormViewModel(
     }
 
     private suspend fun load() {
-        categoryRepository.ensureSeeded()
-        allCategories = categoryRepository.observeAllIncludingArchived().first()
-
         val currentEntryId = entryId
         if (currentEntryId == null) {
             val type = EntryType.EXPENSE
@@ -69,8 +68,8 @@ class EntryFormViewModel(
                 it.copy(
                     isLoading = false,
                     type = type,
-                    categories = activeCategoryOptions(type),
-                    selectedCategoryId = defaultCategoryId(type),
+                    categories = categoryCatalog.optionsFor(type),
+                    selectedCategoryId = categoryCatalog.defaultCategoryId(type),
                 )
             }
             return
@@ -89,7 +88,7 @@ class EntryFormViewModel(
                 amountInput = Money.formatCentsForInput(entry.amountCents),
                 note = entry.note,
                 date = LocalDate.ofEpochDay(entry.occurredOn),
-                categories = categoryOptionsFor(type, entry.categoryId),
+                categories = categoryCatalog.optionsFor(type, entry.categoryId),
                 selectedCategoryId = entry.categoryId,
                 createdAtMillis = entry.createdAt,
                 updatedAtMillis = entry.updatedAt,
@@ -103,11 +102,11 @@ class EntryFormViewModel(
             _state.update {
                 it.copy(
                     type = type,
-                    categories = activeCategoryOptions(type),
+                    categories = categoryCatalog.optionsFor(type),
+                    selectedCategoryId = categoryCatalog.defaultCategoryId(type),
                     categoryError = null,
                 )
             }
-            _state.update { it.copy(selectedCategoryId = defaultCategoryId(type)) }
         }
     }
 
@@ -131,13 +130,12 @@ class EntryFormViewModel(
     fun onAddCategory(name: String) {
         val type = _state.value.type
         viewModelScope.launch {
-            runCatching { categoryRepository.add(type, name) }
+            runCatching { categoryCatalog.add(type, name) }
                 .onSuccess { newCategoryId ->
-                    refreshCategories()
                     val currentType = _state.value.type
                     _state.update {
                         it.copy(
-                            categories = categoryOptionsFor(currentType, newCategoryId),
+                            categories = categoryCatalog.optionsFor(currentType, newCategoryId),
                             selectedCategoryId = if (currentType == type) {
                                 newCategoryId
                             } else {
@@ -156,18 +154,17 @@ class EntryFormViewModel(
     /** 删除分类采用归档，历史账目仍能保留原分类名。 */
     fun onDeleteCategory(categoryId: Long) {
         viewModelScope.launch {
-            runCatching { categoryRepository.archive(categoryId) }
+            runCatching { categoryCatalog.archive(categoryId) }
                 .onSuccess {
-                    refreshCategories()
                     val currentType = _state.value.type
                     val selectedId = if (_state.value.selectedCategoryId == categoryId) {
-                        defaultCategoryId(currentType)
+                        categoryCatalog.defaultCategoryId(currentType)
                     } else {
                         _state.value.selectedCategoryId
                     }
                     _state.update {
                         it.copy(
-                            categories = categoryOptionsFor(currentType, selectedId),
+                            categories = categoryCatalog.optionsFor(currentType, selectedId),
                             selectedCategoryId = selectedId,
                             categoryError = null,
                         )
@@ -215,62 +212,24 @@ class EntryFormViewModel(
                 }
             }.onSuccess {
                 // 记住这次的分类，下次记同一类型时默认选中
-                lastUsedCategoryStore.set(current.type, categoryId)
-                _state.update { it.copy(isFinished = true) }
+                categoryCatalog.rememberSelection(current.type, categoryId)
+                // 完成是一次性事件：界面消费一次就关表单，不留在 state 里
+                _finished.tryEmit(Unit)
             }.onFailure { error ->
                 _state.update { it.copy(errorMessage = error.message ?: "保存失败") }
             }
         }
     }
 
-    private suspend fun refreshCategories() {
-        allCategories = categoryRepository.observeAllIncludingArchived().first()
-    }
-
-    private fun activeCategoryOptions(type: EntryType): List<CategoryOption> =
-        allCategories
-            .filter { !it.isArchived && it.type == type.code }
-            .map { CategoryOption(id = it.id, name = it.name) }
-
-    /**
-     * 编辑旧账目时，如果原分类已被删除，额外追加一个只读展示用的「（已删除）」选项，
-     * 避免用户打开编辑页后看不到原本的分类。
-     */
-    private fun categoryOptionsFor(
-        type: EntryType,
-        selectedCategoryId: Long?,
-    ): List<CategoryOption> {
-        val active = activeCategoryOptions(type)
-        if (selectedCategoryId == null || active.any { it.id == selectedCategoryId }) return active
-        val archived = allCategories.firstOrNull {
-            it.id == selectedCategoryId && it.type == type.code && it.isArchived
-        } ?: return active
-        return active + CategoryOption(id = archived.id, name = archived.name, isArchived = true)
-    }
-
-    /** 默认分类：优先「上次用过的」，没有再用兜底的「其它」。 */
-    private suspend fun defaultCategoryId(type: EntryType): Long? {
-        val lastUsed = lastUsedCategoryStore.get(type)
-        if (
-            lastUsed != null &&
-            allCategories.any { it.id == lastUsed && it.type == type.code && !it.isArchived }
-        ) {
-            return lastUsed
-        }
-        return categoryRepository.defaultCategoryOf(type)?.id
-    }
-
     companion object {
         fun factory(
             entryRepository: EntryRepository,
-            categoryRepository: CategoryRepository,
-            lastUsedCategoryStore: LastUsedCategoryStore,
+            categoryCatalog: CategoryCatalog,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EntryFormViewModel(
                     entryRepository = entryRepository,
-                    categoryRepository = categoryRepository,
-                    lastUsedCategoryStore = lastUsedCategoryStore,
+                    categoryCatalog = categoryCatalog,
                 )
             }
         }

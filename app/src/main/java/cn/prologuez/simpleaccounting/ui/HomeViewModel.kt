@@ -6,11 +6,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
-import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
+import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
-import cn.prologuez.simpleaccounting.data.toMonthTotals
 import cn.prologuez.simpleaccounting.data.toRecords
-import cn.prologuez.simpleaccounting.domain.buildSpendingInsight
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,7 +27,7 @@ import kotlinx.coroutines.launch
  */
 class HomeViewModel(
     private val entryRepository: EntryRepository,
-    private val categoryRepository: CategoryRepository,
+    private val categoryCatalog: CategoryCatalog,
     private val budgetRepository: BudgetRepository,
     today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
@@ -43,27 +41,19 @@ class HomeViewModel(
             val previousMonth = month.minusMonths(1)
             combine(
                 entryRepository.observeMonth(month),
-                categoryRepository.observeAllIncludingArchived(),
+                categoryCatalog.observeAllIncludingArchived(),
                 budgetRepository.observeAmount(month),
                 budgetRepository.observeAmount(previousMonth),
                 entryRepository.observeMonth(previousMonth),
             ) { entries, categories, budgetCents, previousBudgetCents, previousEntries ->
-                buildHomeUiState(
+                buildMonthOverview(
                     month = month,
+                    today = today(),
                     entries = entries.toRecords(),
+                    previousMonthEntries = previousEntries.toRecords(),
                     categoryNames = categories.associate { it.id to it.name },
                     budgetCents = budgetCents,
                     previousBudgetCents = previousBudgetCents,
-                    // 上月一条账目都没有时不编造百分比，交给界面显示「上月无数据」
-                    insight = buildSpendingInsight(
-                        month = month,
-                        today = today(),
-                        monthExpenseCents = entries.toMonthTotals().expenseCents,
-                        previousMonthExpenseCents = previousEntries
-                            .takeIf { it.isNotEmpty() }
-                            ?.toMonthTotals()
-                            ?.expenseCents,
-                    ),
                 )
             }
                 // 切换月份时先把标题改成新月，数据到了再填列表，避免标题滞后
@@ -74,11 +64,6 @@ class HomeViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = HomeUiState.loading(YearMonth.from(today())),
         )
-
-    init {
-        // 首次启动写入默认分类；已有分类时不做任何事，可重复调用
-        viewModelScope.launch { categoryRepository.ensureSeeded() }
-    }
 
     /** 长按多选后的批量删除；左滑单条删除也走这里。 */
     fun deleteEntries(entryIds: List<Long>) {
@@ -121,10 +106,10 @@ class HomeViewModel(
 
         fun factory(
             entryRepository: EntryRepository,
-            categoryRepository: CategoryRepository,
+            categoryCatalog: CategoryCatalog,
             budgetRepository: BudgetRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { HomeViewModel(entryRepository, categoryRepository, budgetRepository) }
+            initializer { HomeViewModel(entryRepository, categoryCatalog, budgetRepository) }
         }
     }
 }

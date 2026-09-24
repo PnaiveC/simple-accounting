@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.domain.CategoryOption
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
 import cn.prologuez.simpleaccounting.ui.theme.SimpleAccountingTheme
 import cn.prologuez.simpleaccounting.ui.theme.scaled
@@ -72,8 +73,9 @@ fun EntryFormScreen(
 ) {
     val state by viewModel.state.collectAsState()
 
-    LaunchedEffect(state.isFinished) {
-        if (state.isFinished) onClose()
+    // 「保存完成了」是一次性事件：收到一次就关表单（见 EntryFormViewModel.finished）
+    LaunchedEffect(Unit) {
+        viewModel.finished.collect { onClose() }
     }
     BackHandler(onBack = onClose)
 

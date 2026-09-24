@@ -10,7 +10,11 @@
 - v0.1.0 已完成（tag `v1-mvp`）：记账主闭环 + 主题 + CSV 导出
 - v0.1.2 已完成（tag `v0.1.2`）：预算栏 + 觉察视图
 - v0.1.3 已提交、等真机确认：界面细节完善，`versionCode 3` / `versionName 0.1.3`；实施记录见 [`v0.1.3-tasks.md`](v0.1.3-tasks.md)
-- 交付 APK：`app/build/outputs/apk/debug/simple-accounting-0.1.3-debug.apk`
+- v0.2.0 代码已完成、等验收：架构收口（不加功能），`versionCode 4` / `versionName 0.2.0`；实施记录见 [`v0.2.0-tasks.md`](v0.2.0-tasks.md)
+  - 月度列表交互收成 `ui/MonthListInteraction.kt`（纯 reducer）；三个仓库接口化 + 内存 adapter，ViewModel 测试搬上 JVM
+  - 月度总览收成 `ui/MonthOverview.kt`；分类规则收成 `domain/Category.kt` + `data/repository/CategoryCatalog.kt`
+  - 测试：`testDebugUnitTest` 124 例（JVM，秒级）+ `connectedDebugAndroidTest` 40 例（Room / DAO / 迁移 / DataStore）
+- 交付 APK：`app/build/outputs/apk/debug/app-debug.apk`（需要版本名时自行改名）
 - 技术栈：Kotlin + Jetpack Compose + Room + DataStore，Material 3
 - minSdk 26 / compileSdk 与 targetSdk 36 / JDK 21（Zulu）；包名 `cn.prologuez.simpleaccounting`
 
@@ -44,7 +48,9 @@
 ## 4. 环境与命令
 
 - adb 不在 PATH：`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`；AVD `Medium_Phone_API_36.1`（WHPX 可用）
-- `.\gradlew.bat test`、`.\gradlew.bat connectedDebugAndroidTest`、`.\gradlew.bat assembleDebug --console=plain`
+- **先跑 JVM 测试**：`.\gradlew.bat testDebugUnitTest --console=plain`（秒级；domain 规则、`ui/` 的纯逻辑与三个 ViewModel 都在这里）
+- 要数据库真链路时再上模拟器：`.\gradlew.bat connectedDebugAndroidTest --console=plain`
+- 打包：`.\gradlew.bat assembleDebug --console=plain`；装到模拟器：`adb install -r app\build\outputs\apk\debug\app-debug.apk`
 - 依赖走阿里云镜像；`androidx.room:room-testing` 本机缓存已有 2.8.5，迁移测试可直接用（另需 `kotlinx-serialization` 1.8.1，见「踩过的坑」）
 - `.git` 写入需沙箱外权限；首次构建需联网
 
@@ -65,13 +71,16 @@
 | 大字号下两端文字贴在一起 | `Modifier.weight(1f)` 只能分开，长文本仍会顶到邻居；中间补固定间隙 + 左侧 `TextOverflow.Ellipsis` |
 | 模拟器截图是黑/花屏 | `adb exec-out screencap -p > x.png` 在 PowerShell 下会把二进制弄坏；用 `adb shell screencap -p /sdcard/s.png` 再 `adb pull` |
 | `adb shell input` 坐标总对不上 | 别照缩放后的截图估；`uiautomator dump` 拿真实 bounds（Compose 节点可点，能直接读到坐标） |
+| JVM 单测里 ViewModel 起不来 | `viewModelScope` 用 `Dispatchers.Main.immediate`，JVM 上抛 `MissingMainCoroutineDispatcher`；测 ViewModel 的类加 `MainDispatcherRule`（内部 `Dispatchers.setMain(Dispatchers.Unconfined)`）。`kotlinx-coroutines-test` 的版本要跟解析出来的 coroutines 对齐（当前 1.9.0） |
+| SharedFlow 事件在测试里收不到 | `MutableSharedFlow`（无 replay）在订阅之前发出的值会丢；测试要先同步订阅：`launch(start = CoroutineStart.UNDISPATCHED) { vm.finished.collect { … } }`，再触发保存 |
+| 一个 fake 同时实现多个仓库编译不过 | `EntryRepository` 与 `CategoryRepository` 都有 `getAll()`，JVM 签名冲突；`testing/InMemoryLedger` 拆成三个类共享一份 `LedgerState` |
 
 ## 6. 省 token 的协作约定（实测有效）
 
 - **一个任务一个会话**，结束就提交并开新会话；交接靠 `plan.md` + `v0.1.3-tasks.md` + 本文件
 - **默认不截图**：把模拟器装好最新版、留好数据让用户自己看，回复写「怎么点能看到什么」
 - 必须截图时只截相关区域并缩到一半，一轮 ≤2 张，同一张不重复看
-- **一条命令跑完全链路**（编译 → 测试 → 安装 → 验证），别拆成多次调用
+- **一条命令跑完全链路**（编译 → 测试 → 安装 → 验证），别拆成多次调用；先 `testDebugUnitTest`（秒级）过一遍，再上模拟器
 - 只跑受影响的测试类：`.\gradlew.bat connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=<全类名>"`
 - Gradle 固定 `--console=plain` 且只留结论行；`uiautomator dump` 只取需要的节点
 - 演示数据用常驻的幂等 `DemoDataSeeder`（androidTest），不要每轮临时加删测试文件
@@ -81,7 +90,11 @@
 
 | 文档 | 用途 |
 | --- | --- |
+| [`../CONTEXT.md`](../CONTEXT.md) | 术语表：账目 / 分类 / 预算 / 觉察 / 月度列表 / 选择态 / 左滑展开 / 待确认删除 |
 | [`../plan.md`](../plan.md) | 需求主文档：功能范围与样式结论 |
+| [`v0.2.0-tasks.md`](v0.2.0-tasks.md) | v0.2.0 架构收口的决策与实施记录（S1–S5） |
+| [`v0.2.1-tasks.md`](v0.2.1-tasks.md) | 待办：顶部手势（左滑上月 / 右滑下月 / 下拉月份选择 + 开关）、预算栏超支文案 |
+| [`adr/`](adr/) | 已记录的取舍（0001：月度列表交互用纯 Kotlin reducer） |
 | [`v0.1.3-tasks.md`](v0.1.3-tasks.md) | 当前任务拆分、已确认决策、验收与风险 |
 | [`archive/v0.1.2-tasks.md`](archive/v0.1.2-tasks.md) | v0.1.2 任务与实施记录（预算栏 + 觉察视图） |
 | [`archive/v0.1.0-requirements.md`](archive/v0.1.0-requirements.md) | v0.1.0 技术方案：金额方案、数据模型、测试与交付细节 |

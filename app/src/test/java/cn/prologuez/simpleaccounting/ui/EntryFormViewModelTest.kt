@@ -1,75 +1,56 @@
 package cn.prologuez.simpleaccounting.ui
 
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
-import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
-import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
-import cn.prologuez.simpleaccounting.data.repository.DataStoreLastUsedCategoryStore
-import cn.prologuez.simpleaccounting.data.repository.EntryRepository
+import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.testing.InMemoryLastUsedCategoryStore
+import cn.prologuez.simpleaccounting.testing.InMemoryLedger
+import cn.prologuez.simpleaccounting.testing.MainDispatcherRule
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 
 /**
  * 表单 ViewModel 的行为：打开时重置、编辑时回填、保存后记住分类。
  *
  * 这里专门覆盖过一个真实 bug：ViewModel 跟着 Activity 存活，保存后再点「＋」
  * 会复用上一次的「已完成」状态，表单一闪而过。
+ *
+ * S1 之后跑在 JVM 上（内存账本 adapter），不必起模拟器。
  */
-@RunWith(AndroidJUnit4::class)
 class EntryFormViewModelTest {
 
-    private lateinit var database: SimpleAccountingDatabase
-    private lateinit var entryRepository: EntryRepository
-    private lateinit var categoryRepository: CategoryRepository
-    private lateinit var viewModel: EntryFormViewModel
+    @get:Rule
+    val mainDispatcher = MainDispatcherRule()
 
     private val today = LocalDate.of(2026, 9, 11)
     private var nowMillis = 1_000L
 
-    @Before
-    fun setUp() = runBlocking {
-        database = Room.inMemoryDatabaseBuilder(
-            ApplicationProvider.getApplicationContext(),
-            SimpleAccountingDatabase::class.java,
-        ).build()
-        entryRepository = EntryRepository(database.entryDao(), now = { nowMillis })
-        categoryRepository = CategoryRepository(database.categoryDao())
-        categoryRepository.ensureSeeded()
-        viewModel = EntryFormViewModel(
-            entryRepository = entryRepository,
-            categoryRepository = categoryRepository,
-            lastUsedCategoryStore = DataStoreLastUsedCategoryStore(
-                ApplicationProvider.getApplicationContext(),
-            ),
-            today = { today },
-        )
-    }
+    private val ledger = InMemoryLedger(now = { nowMillis })
+    private val catalog = CategoryCatalog(ledger.categories, InMemoryLastUsedCategoryStore())
 
-    @After
-    fun tearDown() {
-        database.close()
-    }
+    private fun entryFormViewModel() = EntryFormViewModel(
+        entryRepository = ledger.entries,
+        categoryCatalog = catalog,
+        today = { today },
+    )
 
     @Test
     fun `新建表单默认支出与其它分类，日期为今天`() = runBlocking {
-        viewModel.open(null)
-        val state = awaitState { !it.isLoading }
+        val viewModel = opened(null)
 
-        assertFalse(state.isEditing)
-        assertEquals(EntryType.EXPENSE, state.type)
+        assertFalse(viewModel.state.value.isEditing)
+        assertEquals(EntryType.EXPENSE, viewModel.state.value.type)
         // 「上次用过的分类」是持久化的，会被别的用例写过，所以这里只校验选中的是支出分类
+        val state = viewModel.state.value
         val selectedName = state.categories.first { it.id == state.selectedCategoryId }.name
         assertTrue(selectedName in listOf("吃饭", "娱乐", "交通", "生活", "其它"))
         assertEquals(today, state.date)
@@ -77,27 +58,34 @@ class EntryFormViewModelTest {
     }
 
     @Test
-    fun `保存后再次打开是干净的新表单`() = runBlocking {
-        viewModel.open(null)
-        awaitState { !it.isLoading }
+    fun `保存后再次打开是干净的新表单，也不会再收到完成事件`() = runBlocking {
+        val viewModel = opened(null)
+        val finished = mutableListOf<Unit>()
+        // UNDISPATCHED：先同步订阅上，避免事件在订阅之前就发出去（SharedFlow 无 replay）
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            viewModel.finished.collect { finished += it }
+        }
+
         viewModel.onKey(KeypadKey.THREE)
         viewModel.onKey(KeypadKey.TWO)
         viewModel.onNoteChange("午饭")
         viewModel.onSave()
-        awaitState { it.isFinished }
+        awaitUntil { finished.size == 1 }
 
-        // 第二次打开：不能继承上一次的金额、描述与「已完成」标记
+        // 第二次打开：不能继承上一次的金额、描述，也不该再冒出一次「完成」
         viewModel.open(null)
-        val reopened = awaitState { !it.isLoading }
+        val reopened = awaitState(viewModel) { !it.isLoading }
+        delay(WAIT_STEP_MS * 2)
 
-        assertFalse(reopened.isFinished)
+        assertEquals(1, finished.size)
         assertEquals("", reopened.amountInput)
         assertEquals("", reopened.note)
+        collector.cancel()
     }
 
     @Test
     fun `编辑已有账目时回填并去掉金额尾零`() = runBlocking {
-        val id = entryRepository.add(
+        val id = ledger.entries.add(
             type = EntryType.EXPENSE,
             amountCents = 3_250L,
             categoryId = categoryIdOf("交通"),
@@ -105,8 +93,8 @@ class EntryFormViewModelTest {
             note = "地铁",
         )
 
-        viewModel.open(id)
-        val state = awaitState { !it.isLoading }
+        val viewModel = opened(id)
+        val state = awaitState(viewModel) { !it.isLoading }
 
         assertTrue(state.isEditing)
         assertEquals("32.5", state.amountInput)
@@ -116,14 +104,14 @@ class EntryFormViewModelTest {
 
     @Test
     fun `编辑已有账目时显示添加时间与最后更新时间`() = runBlocking {
-        val id = entryRepository.add(
+        val id = ledger.entries.add(
             type = EntryType.EXPENSE,
             amountCents = 3_250L,
             categoryId = categoryIdOf("交通"),
             occurredOn = LocalDate.of(2026, 9, 3),
         )
         nowMillis = 2_000L
-        entryRepository.update(
+        ledger.entries.update(
             entryId = id,
             type = EntryType.EXPENSE,
             amountCents = 3_250L,
@@ -132,8 +120,8 @@ class EntryFormViewModelTest {
             note = "地铁",
         )
 
-        viewModel.open(id)
-        val state = awaitState { !it.isLoading }
+        val viewModel = opened(id)
+        val state = awaitState(viewModel) { !it.isLoading }
 
         assertEquals(1_000L, state.createdAtMillis)
         assertEquals(2_000L, state.updatedAtMillis)
@@ -141,16 +129,15 @@ class EntryFormViewModelTest {
 
     @Test
     fun `可以新增与删除分类`() = runBlocking {
-        viewModel.open(null)
-        awaitState { !it.isLoading }
+        val viewModel = opened(null)
 
         viewModel.onAddCategory("咖啡")
-        val added = awaitState { state -> state.categories.any { it.name == "咖啡" } }
+        val added = awaitState(viewModel) { state -> state.categories.any { it.name == "咖啡" } }
         val addedId = added.categories.first { it.name == "咖啡" }.id
         assertEquals(addedId, added.selectedCategoryId)
 
         viewModel.onDeleteCategory(addedId)
-        val deleted = awaitState { state -> state.categories.none { it.id == addedId } }
+        val deleted = awaitState(viewModel) { state -> state.categories.none { it.id == addedId } }
 
         assertTrue(deleted.categories.isNotEmpty())
     }
@@ -158,16 +145,16 @@ class EntryFormViewModelTest {
     @Test
     fun `编辑已归档分类的历史账目时仍显示原分类名`() = runBlocking {
         val foodId = categoryIdOf("吃饭")
-        val id = entryRepository.add(
+        val id = ledger.entries.add(
             type = EntryType.EXPENSE,
             amountCents = 3_250L,
             categoryId = foodId,
             occurredOn = LocalDate.of(2026, 9, 3),
         )
-        categoryRepository.archive(foodId)
+        ledger.categories.archive(foodId)
 
-        viewModel.open(id)
-        val state = awaitState { !it.isLoading }
+        val viewModel = opened(id)
+        val state = awaitState(viewModel) { !it.isLoading }
 
         val option = state.categories.first { it.id == foodId }
         assertTrue(option.isArchived)
@@ -177,46 +164,62 @@ class EntryFormViewModelTest {
 
     @Test
     fun `保存后记住分类，下次新建默认选中它`() = runBlocking {
-        viewModel.open(null)
-        awaitState { !it.isLoading }
+        val viewModel = opened(null)
+        val finished = mutableListOf<Unit>()
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            viewModel.finished.collect { finished += it }
+        }
+
         val entertainmentId = categoryIdOf("娱乐")
         viewModel.onCategorySelect(entertainmentId)
         viewModel.onKey(KeypadKey.SIX)
         viewModel.onKey(KeypadKey.EIGHT)
         viewModel.onSave()
-        awaitState { it.isFinished }
+        awaitUntil { finished.size == 1 }
 
         viewModel.open(null)
-        val reopened = awaitState { !it.isLoading }
+        val reopened = awaitState(viewModel) { !it.isLoading }
 
         assertEquals(entertainmentId, reopened.selectedCategoryId)
+        collector.cancel()
     }
 
     @Test
     fun `看历史月份时新增，日期默认落在那个月`() = runBlocking {
-        viewModel.open(null, defaultDate = LocalDate.of(2026, 8, 11))
-        val state = awaitState { !it.isLoading }
+        val viewModel = opened(null, defaultDate = LocalDate.of(2026, 8, 11))
 
-        assertEquals(LocalDate.of(2026, 8, 11), state.date)
-        assertEquals(today, state.today)
+        assertEquals(LocalDate.of(2026, 8, 11), viewModel.state.value.date)
+        assertEquals(today, viewModel.state.value.today)
     }
 
     @Test
     fun `今天按钮把日期切回今天`() = runBlocking {
-        viewModel.open(null, defaultDate = LocalDate.of(2026, 8, 11))
-        awaitState { !it.isLoading }
+        val viewModel = opened(null, defaultDate = LocalDate.of(2026, 8, 11))
 
         viewModel.onToday()
 
         assertEquals(today, viewModel.state.value.date)
     }
 
+    /** 打开表单并等分类加载完：除了「保存后再次打开」那条，其余用例都是这个开头。 */
+    private suspend fun opened(
+        targetEntryId: Long?,
+        defaultDate: LocalDate = today,
+    ): EntryFormViewModel {
+        val viewModel = entryFormViewModel()
+        viewModel.open(targetEntryId, defaultDate)
+        awaitState(viewModel) { !it.isLoading }
+        return viewModel
+    }
+
+    /** 分类名 → id：顺带走一次分类模块，保证默认分类已经写入。 */
     private suspend fun categoryIdOf(name: String): Long =
-        categoryRepository.categoriesOf(EntryType.EXPENSE)
+        catalog.optionsFor(EntryType.EXPENSE)
             .first { it.name == name }
             .id
 
     private suspend fun awaitState(
+        viewModel: EntryFormViewModel,
         predicate: (EntryFormUiState) -> Boolean,
     ): EntryFormUiState {
         repeat(WAIT_ATTEMPTS) {
@@ -226,6 +229,14 @@ class EntryFormViewModelTest {
         }
         fail("等待表单状态超时：${viewModel.state.value}")
         error("unreachable")
+    }
+
+    private suspend fun awaitUntil(predicate: () -> Boolean) {
+        repeat(WAIT_ATTEMPTS) {
+            if (predicate()) return
+            delay(WAIT_STEP_MS)
+        }
+        fail("等待条件超时")
     }
 
     private companion object {

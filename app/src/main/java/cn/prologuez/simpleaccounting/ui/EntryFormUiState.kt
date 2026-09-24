@@ -1,21 +1,12 @@
 package cn.prologuez.simpleaccounting.ui
 
+import cn.prologuez.simpleaccounting.domain.CategoryOption
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.Money
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-/** 分类标签用的最小信息。 */
-data class CategoryOption(
-    val id: Long,
-    val name: String,
-    /** 编辑历史账目时，原分类已被删除，仍允许保留并展示。 */
-    val isArchived: Boolean = false,
-) {
-    val displayName: String get() = if (isArchived) "$name（已删除）" else name
-}
 
 /**
  * 自绘数字键盘的按键。
@@ -81,8 +72,6 @@ object AmountInput {
 data class EntryFormUiState(
     val isEditing: Boolean = false,
     val isLoading: Boolean = true,
-    /** 保存或删除完成，界面据此关闭表单 */
-    val isFinished: Boolean = false,
     val type: EntryType = EntryType.EXPENSE,
     val amountInput: String = "",
     val note: String = "",

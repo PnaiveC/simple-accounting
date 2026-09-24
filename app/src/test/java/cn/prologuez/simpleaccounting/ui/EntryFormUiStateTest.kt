@@ -1,5 +1,6 @@
 package cn.prologuez.simpleaccounting.ui
 
+import cn.prologuez.simpleaccounting.domain.CategoryOption
 import cn.prologuez.simpleaccounting.domain.EntryType
 import java.time.ZoneId
 import org.junit.Assert.assertEquals

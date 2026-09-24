@@ -29,7 +29,7 @@ class CategoryRepositoryTest {
             SimpleAccountingDatabase::class.java,
         ).build()
         categoryDao = database.categoryDao()
-        repository = CategoryRepository(categoryDao)
+        repository = RoomCategoryRepository(categoryDao)
     }
 
     @After

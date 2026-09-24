@@ -1,73 +1,56 @@
 package cn.prologuez.simpleaccounting.ui
 
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
-import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
-import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
-import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
-import cn.prologuez.simpleaccounting.data.repository.EntryRepository
+import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.testing.InMemoryLastUsedCategoryStore
+import cn.prologuez.simpleaccounting.testing.InMemoryLedger
+import cn.prologuez.simpleaccounting.testing.MainDispatcherRule
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
+import org.junit.Rule
 
 /**
- * T6：月份切换后列表与合计跟着变，且不同月份的账目不互相串。
+ * 首页状态：月份切换后列表与合计跟着变、预算与觉察联动、不同月份不互相串。
+ *
+ * S1 之后跑在 JVM 上（用 [InMemoryLedger] 当第二个 adapter），不必起模拟器；
+ * Room 那条真链路由 androidTest 的 `HomeMonthDataTest` / `*RepositoryTest` 守着。
  */
-@RunWith(AndroidJUnit4::class)
 class HomeViewModelTest {
 
-    private lateinit var database: SimpleAccountingDatabase
-    private lateinit var entryRepository: EntryRepository
-    private lateinit var categoryRepository: CategoryRepository
-    private lateinit var budgetRepository: BudgetRepository
-    private lateinit var viewModel: HomeViewModel
+    @get:Rule
+    val mainDispatcher = MainDispatcherRule()
 
     private val today = LocalDate.of(2026, 9, 11)
     private val september = YearMonth.of(2026, 9)
     private val august = YearMonth.of(2026, 8)
 
-    @Before
-    fun setUp() = runBlocking {
-        database = Room.inMemoryDatabaseBuilder(
-            ApplicationProvider.getApplicationContext(),
-            SimpleAccountingDatabase::class.java,
-        ).build()
-        entryRepository = EntryRepository(database.entryDao())
-        categoryRepository = CategoryRepository(database.categoryDao())
-        budgetRepository = BudgetRepository(database.budgetDao())
-        categoryRepository.ensureSeeded()
-        viewModel = HomeViewModel(
-            entryRepository = entryRepository,
-            categoryRepository = categoryRepository,
-            budgetRepository = budgetRepository,
-            today = { today },
-        )
-    }
+    private val ledger = InMemoryLedger()
+    private val catalog = CategoryCatalog(ledger.categories, InMemoryLastUsedCategoryStore())
 
-    @After
-    fun tearDown() {
-        database.close()
-    }
+    private fun homeViewModel() = HomeViewModel(
+        entryRepository = ledger.entries,
+        categoryCatalog = catalog,
+        budgetRepository = ledger.budgets,
+        today = { today },
+    )
 
     @Test
     fun `默认显示当月，合计只算当月`() = runBlocking {
+        seed()
         addExpense(september, day = 3, cents = 3_200L)
         addExpense(august, day = 31, cents = 999L)
 
+        val viewModel = homeViewModel()
         val collector = launch { viewModel.uiState.collect {} }
-        val state = awaitState { !it.isLoading && it.rows.isNotEmpty() }
+        val state = awaitState(viewModel) { !it.isLoading && it.rows.isNotEmpty() }
         collector.cancel()
 
         assertEquals(september, state.month)
@@ -78,14 +61,16 @@ class HomeViewModelTest {
 
     @Test
     fun `切换到上个月后列表与合计跟着变`() = runBlocking {
+        seed()
         addExpense(september, day = 3, cents = 3_200L)
         addExpense(august, day = 31, cents = 999L)
 
+        val viewModel = homeViewModel()
         val collector = launch { viewModel.uiState.collect {} }
-        awaitState { !it.isLoading }
+        awaitState(viewModel) { !it.isLoading }
 
         viewModel.showMonth(august)
-        val state = awaitState { it.month == august && !it.isLoading && it.rows.isNotEmpty() }
+        val state = awaitState(viewModel) { it.month == august && !it.isLoading && it.rows.isNotEmpty() }
         collector.cancel()
 
         assertEquals(1, state.rows.size)
@@ -95,13 +80,15 @@ class HomeViewModelTest {
 
     @Test
     fun `切换到的月份没有账目时是空态`() = runBlocking {
+        seed()
         addExpense(september, day = 3, cents = 3_200L)
 
+        val viewModel = homeViewModel()
         val collector = launch { viewModel.uiState.collect {} }
-        awaitState { !it.isLoading && it.rows.isNotEmpty() }
+        awaitState(viewModel) { !it.isLoading && it.rows.isNotEmpty() }
 
         viewModel.showMonth(YearMonth.of(2026, 7))
-        val state = awaitState { it.month == YearMonth.of(2026, 7) && !it.isLoading }
+        val state = awaitState(viewModel) { it.month == YearMonth.of(2026, 7) && !it.isLoading }
         collector.cancel()
 
         assertEquals(0, state.rows.size)
@@ -110,13 +97,15 @@ class HomeViewModelTest {
 
     @Test
     fun `预算与觉察数据随月份一起联动`() = runBlocking {
+        seed()
         addExpense(august, day = 31, cents = 10_000L)
         addExpense(september, day = 3, cents = 12_000L)
-        budgetRepository.set(september, 300_000L)
-        budgetRepository.set(august, 200_000L)
+        ledger.budgets.set(september, 300_000L)
+        ledger.budgets.set(august, 200_000L)
 
+        val viewModel = homeViewModel()
         val collector = launch { viewModel.uiState.collect {} }
-        val septemberState = awaitState { !it.isLoading && it.rows.isNotEmpty() }
+        val septemberState = awaitState(viewModel) { !it.isLoading && it.rows.isNotEmpty() }
 
         assertEquals(300_000L, septemberState.budgetCents)
         assertEquals(200_000L, septemberState.previousBudgetCents)
@@ -127,7 +116,7 @@ class HomeViewModelTest {
         assertEquals(1_091L, insight.dailyAverageCents)
 
         viewModel.showMonth(august)
-        val augustState = awaitState { it.month == august && !it.isLoading && it.rows.isNotEmpty() }
+        val augustState = awaitState(viewModel) { it.month == august && !it.isLoading && it.rows.isNotEmpty() }
         collector.cancel()
 
         assertEquals(200_000L, augustState.budgetCents)
@@ -141,15 +130,18 @@ class HomeViewModelTest {
 
     @Test
     fun `设置与清除预算立刻反映到界面状态`() = runBlocking {
+        seed()
+
+        val viewModel = homeViewModel()
         val collector = launch { viewModel.uiState.collect {} }
-        awaitState { !it.isLoading }
+        awaitState(viewModel) { !it.isLoading }
 
         viewModel.setBudget(300_000L)
-        val withBudget = awaitState { it.budgetCents == 300_000L }
+        val withBudget = awaitState(viewModel) { it.budgetCents == 300_000L }
         assertTrue(withBudget.hasBudget)
 
         viewModel.clearBudget()
-        val cleared = awaitState { it.budgetCents == 0L }
+        val cleared = awaitState(viewModel) { it.budgetCents == 0L }
         collector.cancel()
 
         assertFalse(cleared.hasBudget)
@@ -157,13 +149,15 @@ class HomeViewModelTest {
 
     @Test
     fun `沿用上月预算把上月金额复制到本月`() = runBlocking {
-        budgetRepository.set(august, 250_000L)
+        seed()
+        ledger.budgets.set(august, 250_000L)
 
+        val viewModel = homeViewModel()
         val collector = launch { viewModel.uiState.collect {} }
-        awaitState { it.previousBudgetCents == 250_000L }
+        awaitState(viewModel) { it.previousBudgetCents == 250_000L }
 
         viewModel.usePreviousMonthBudget()
-        val state = awaitState { it.budgetCents == 250_000L }
+        val state = awaitState(viewModel) { it.budgetCents == 250_000L }
         collector.cancel()
 
         assertEquals(250_000L, state.budgetCents)
@@ -171,8 +165,11 @@ class HomeViewModelTest {
 
     @Test
     fun `上月没设过预算时沿用不生效`() = runBlocking {
+        seed()
+
+        val viewModel = homeViewModel()
         val collector = launch { viewModel.uiState.collect {} }
-        awaitState { !it.isLoading }
+        awaitState(viewModel) { !it.isLoading }
 
         viewModel.usePreviousMonthBudget()
         delay(WAIT_STEP_MS * 4)
@@ -183,9 +180,18 @@ class HomeViewModelTest {
         assertFalse(state.canUsePreviousBudget)
     }
 
+    /**
+     * 默认分类不再由界面 / ViewModel 播种：分类模块自己保证「库里有默认分类」。
+     * 这里只读一次，顺带把这条不变量钉住。
+     */
+    private suspend fun seed() {
+        assertTrue(catalog.optionsFor(EntryType.EXPENSE).isNotEmpty())
+    }
+
     private suspend fun addExpense(month: YearMonth, day: Int, cents: Long) {
-        val categoryId = requireNotNull(categoryRepository.defaultCategoryOf(EntryType.EXPENSE)).id
-        entryRepository.add(
+        // 分类模块自己保证「库里有默认分类」，测试不再手动播种
+        val categoryId = requireNotNull(catalog.defaultCategoryId(EntryType.EXPENSE))
+        ledger.entries.add(
             type = EntryType.EXPENSE,
             amountCents = cents,
             categoryId = categoryId,
@@ -194,6 +200,7 @@ class HomeViewModelTest {
     }
 
     private suspend fun awaitState(
+        viewModel: HomeViewModel,
         predicate: (HomeUiState) -> Boolean,
     ): HomeUiState {
         repeat(WAIT_ATTEMPTS) {

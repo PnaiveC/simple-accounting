@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
+import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
 import cn.prologuez.simpleaccounting.data.repository.ThemeModeStore
 import cn.prologuez.simpleaccounting.data.toRecords
@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(
     private val themeModeStore: ThemeModeStore,
     private val entryRepository: EntryRepository,
-    private val categoryRepository: CategoryRepository,
+    private val categoryCatalog: CategoryCatalog,
 ) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = themeModeStore.themeMode.stateIn(
@@ -37,9 +37,8 @@ class SettingsViewModel(
 
     /** 导出全部账目；分类名含已归档分类，避免历史账目显示成「未分类」。 */
     suspend fun buildCsv(): String {
-        categoryRepository.ensureSeeded()
         val entries = entryRepository.getAll().toRecords()
-        val categoryNames = categoryRepository.getAll().associate { it.id to it.name }
+        val categoryNames = categoryCatalog.namesIncludingArchived()
         return EntryCsv.build(entries = entries, categoryNames = categoryNames)
     }
 
@@ -47,13 +46,13 @@ class SettingsViewModel(
         fun factory(
             themeModeStore: ThemeModeStore,
             entryRepository: EntryRepository,
-            categoryRepository: CategoryRepository,
+            categoryCatalog: CategoryCatalog,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
                     themeModeStore = themeModeStore,
                     entryRepository = entryRepository,
-                    categoryRepository = categoryRepository,
+                    categoryCatalog = categoryCatalog,
                 )
             }
         }

@@ -30,7 +30,7 @@ class BudgetRepositoryTest {
             ApplicationProvider.getApplicationContext(),
             SimpleAccountingDatabase::class.java,
         ).build()
-        repository = BudgetRepository(database.budgetDao())
+        repository = RoomBudgetRepository(database.budgetDao())
     }
 
     @After

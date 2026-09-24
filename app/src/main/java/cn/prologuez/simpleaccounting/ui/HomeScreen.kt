@@ -25,11 +25,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -51,6 +53,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,9 +95,6 @@ import kotlinx.coroutines.withContext
 private const val FORM_CLOSED = -1L
 private const val FORM_NEW_ENTRY = 0L
 
-/** 没有展开任何一条的左滑操作。 */
-private const val NO_ROW = -1L
-
 /**
  * 有状态入口：当月列表与合计取自 [HomeViewModel]，数据来自本地数据库。
  *
@@ -113,7 +113,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     val viewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.factory(
             entryRepository = container.entryRepository,
-            categoryRepository = container.categoryRepository,
+            categoryCatalog = container.categoryCatalog,
             budgetRepository = container.budgetRepository,
         ),
     )
@@ -122,25 +122,45 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         factory = SettingsViewModel.factory(
             themeModeStore = container.themeModeStore,
             entryRepository = container.entryRepository,
-            categoryRepository = container.categoryRepository,
+            categoryCatalog = container.categoryCatalog,
         ),
     )
     val entryFormViewModel: EntryFormViewModel = viewModel(
         key = "entry-form",
         factory = EntryFormViewModel.factory(
             entryRepository = container.entryRepository,
-            categoryRepository = container.categoryRepository,
-            lastUsedCategoryStore = container.lastUsedCategoryStore,
+            categoryCatalog = container.categoryCatalog,
         ),
     )
     val themeMode by settingsViewModel.themeMode.collectAsState()
     val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
 
+    // 表单入口是导航，不属于月度列表交互，留在这里
     var formEntryId by rememberSaveable { mutableLongStateOf(FORM_CLOSED) }
-    var openedRowId by rememberSaveable { mutableLongStateOf(NO_ROW) }
-    var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
-    var pendingDeleteIds by remember { mutableStateOf(emptyList<Long>()) }
     var isExporting by remember { mutableStateOf(false) }
+
+    // 月度列表的交互状态与规则都在 MonthListInteraction（见 docs/adr/0001）
+    var listState by remember { mutableStateOf(MonthListState()) }
+
+    fun dispatch(action: MonthListAction) {
+        val transition = reduceMonthList(listState, action)
+        listState = transition.state
+        when (val effect = transition.effect) {
+            is MonthListEffect.OpenEntry -> {
+                entryFormViewModel.open(targetEntryId = effect.id)
+                formEntryId = effect.id
+            }
+
+            MonthListEffect.OpenSettings -> scope.launch {
+                if (drawerState.currentValue != DrawerValue.Open) drawerState.open()
+            }
+
+            is MonthListEffect.DeleteEntries -> viewModel.deleteEntries(effect.ids.toList())
+
+            null -> Unit
+        }
+    }
 
     if (formEntryId != FORM_CLOSED) {
         EntryFormScreen(
@@ -151,17 +171,17 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         return
     }
 
-    if (selectedIds.isNotEmpty()) {
-        BackHandler { selectedIds = emptySet() }
+    if (listState.isSelectionMode) {
+        BackHandler { dispatch(MonthListAction.SelectionCancelled) }
     }
 
     HomeContent(
         state = state,
-        selectedIds = selectedIds,
-        openedRowId = openedRowId,
-        pendingDeleteCount = pendingDeleteIds.size,
+        listState = listState,
         themeMode = themeMode,
         isExporting = isExporting,
+        drawerState = drawerState,
+        onAction = { dispatch(it) },
         onBudgetSave = viewModel::setBudget,
         onBudgetClear = viewModel::clearBudget,
         onBudgetUsePrevious = viewModel::usePreviousMonthBudget,
@@ -187,7 +207,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             }
         },
         onAddClick = {
-            // 打开前先同步重置 ViewModel，避免复用上一次的 isFinished 而一闪而过
+            // 打开前先重置表单草稿（金额 / 描述 / 日期）；「保存完成」是一次性事件，不会残留到这一次
             entryFormViewModel.open(
                 targetEntryId = null,
                 // 看历史月份时记一笔，日期默认落在那个月（plan.md 的月份切换规则）
@@ -197,35 +217,8 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         },
         onMonthSelect = { month ->
             viewModel.showMonth(month)
-            openedRowId = NO_ROW
-            selectedIds = emptySet()
+            dispatch(MonthListAction.MonthChanged)
         },
-        onRowClick = { id ->
-            if (selectedIds.isNotEmpty()) {
-                selectedIds = toggleSelection(selectedIds, id)
-            } else {
-                openedRowId = NO_ROW
-                entryFormViewModel.open(targetEntryId = id)
-                formEntryId = id
-            }
-        },
-        onRowLongPress = { id ->
-            openedRowId = NO_ROW
-            selectedIds = toggleSelection(selectedIds, id)
-        },
-        onRowOpenChange = { id, open -> openedRowId = if (open) id else NO_ROW },
-        onRowDelete = { id ->
-            openedRowId = NO_ROW
-            pendingDeleteIds = listOf(id)
-        },
-        onSelectionDelete = { pendingDeleteIds = selectedIds.toList() },
-        onSelectionCancel = { selectedIds = emptySet() },
-        onDeleteConfirm = {
-            viewModel.deleteEntries(pendingDeleteIds)
-            pendingDeleteIds = emptyList()
-            selectedIds = emptySet()
-        },
-        onDeleteDismiss = { pendingDeleteIds = emptyList() },
         modifier = modifier,
     )
 }
@@ -234,11 +227,11 @@ fun HomeScreen(modifier: Modifier = Modifier) {
 @Composable
 private fun HomeContent(
     state: HomeUiState,
-    selectedIds: Set<Long>,
-    openedRowId: Long,
-    pendingDeleteCount: Int,
+    listState: MonthListState,
     themeMode: ThemeMode,
     isExporting: Boolean,
+    drawerState: DrawerState,
+    onAction: (MonthListAction) -> Unit,
     onBudgetSave: (Long) -> Unit,
     onBudgetClear: () -> Unit,
     onBudgetUsePrevious: () -> Unit,
@@ -246,19 +239,10 @@ private fun HomeContent(
     onExportCsv: () -> Unit,
     onAddClick: () -> Unit,
     onMonthSelect: (YearMonth) -> Unit,
-    onRowClick: (Long) -> Unit,
-    onRowLongPress: (Long) -> Unit,
-    onRowOpenChange: (Long, Boolean) -> Unit,
-    onRowDelete: (Long) -> Unit,
-    onSelectionDelete: () -> Unit,
-    onSelectionCancel: () -> Unit,
-    onDeleteConfirm: () -> Unit,
-    onDeleteDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val selectionMode = selectedIds.isNotEmpty()
+    val selectionMode = listState.isSelectionMode
     var showMonthPicker by remember { mutableStateOf(false) }
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
     ModalNavigationDrawer(
@@ -282,6 +266,7 @@ private fun HomeContent(
                     onMonthClick = { showMonthPicker = true },
                     onPreviousMonth = { onMonthSelect(state.month.minusMonths(1)) },
                     onNextMonth = { onMonthSelect(state.month.plusMonths(1)) },
+                    onBackgroundTap = { onAction(MonthListAction.Dismissed) },
                     onSettingsClick = {
                         scope.launch {
                             if (drawerState.currentValue == DrawerValue.Open) {
@@ -319,35 +304,29 @@ private fun HomeContent(
                         .fillMaxWidth()
                         .weight(1f)
                         // 金额离屏幕右边缘统一留 20dp，左边 16dp
-                        .padding(start = 16.dp, end = 20.dp),
+                        .padding(start = 16.dp, end = 20.dp)
+                        // 点列表空白处（或内容区其它地方）收回展开的那一行
+                        .pointerInput(Unit) {
+                            detectTapGestures { onAction(MonthListAction.Dismissed) }
+                        },
                 ) {
                     if (state.isEmpty) {
                         EmptyHint(monthLabel = formatMonthLabel(state.month))
                     } else {
                         EntryList(
                             rows = state.rows,
-                            selectedIds = selectedIds,
-                            openedRowId = openedRowId,
-                            onRowClick = onRowClick,
-                            onRowLongPress = onRowLongPress,
-                            onRowOpenChange = onRowOpenChange,
-                            onRowDelete = onRowDelete,
-                            onSwipeRight = {
-                                scope.launch {
-                                    if (drawerState.currentValue != DrawerValue.Open) {
-                                        drawerState.open()
-                                    }
-                                }
-                            },
+                            selectedIds = listState.selectedIds,
+                            openedRowId = listState.openedRowId,
+                            onAction = onAction,
                         )
                     }
                 }
 
                 if (selectionMode) {
                     SelectionActionBar(
-                        count = selectedIds.size,
-                        onDelete = onSelectionDelete,
-                        onCancel = onSelectionCancel,
+                        count = listState.selectedIds.size,
+                        onDelete = { onAction(MonthListAction.SelectionDeleteRequested) },
+                        onCancel = { onAction(MonthListAction.SelectionCancelled) },
                     )
                 } else {
                     BudgetBar(
@@ -364,6 +343,7 @@ private fun HomeContent(
         }
     }
 
+    val pendingDeleteCount = listState.pendingDeleteIds.size
     if (pendingDeleteCount > 0) {
         DeleteConfirmDialog(
             message = if (pendingDeleteCount == 1) {
@@ -371,8 +351,8 @@ private fun HomeContent(
             } else {
                 "将删除选中的 $pendingDeleteCount 笔账目，删除后无法恢复。"
             },
-            onConfirm = onDeleteConfirm,
-            onDismiss = onDeleteDismiss,
+            onConfirm = { onAction(MonthListAction.DeleteConfirmed) },
+            onDismiss = { onAction(MonthListAction.DeleteDismissed) },
         )
     }
 
@@ -400,6 +380,7 @@ private fun HomeTopBar(
     onMonthClick: () -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
+    onBackgroundTap: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
     Column {
@@ -407,7 +388,15 @@ private fun HomeTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .height(56.dp.scaled()),
+                .height(56.dp.scaled())
+                // 顶栏空白处也算「列表以外」：点一下收回展开的行
+                .pointerInput(Unit) {
+                    detectTapGestures { onBackgroundTap() }
+                }
+                // 标题区不参与抽屉的横拖：右滑在这里不该打开设置（内容区照旧由行上的判定负责）
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { change, _ -> change.consume() }
+                },
         ) {
             Row(
                 modifier = Modifier.align(Alignment.Center),
@@ -533,18 +522,21 @@ private fun EntryList(
     rows: List<EntryRow>,
     selectedIds: Set<Long>,
     openedRowId: Long,
-    onRowClick: (Long) -> Unit,
-    onRowLongPress: (Long) -> Unit,
-    onRowOpenChange: (Long, Boolean) -> Unit,
-    onRowDelete: (Long) -> Unit,
-    onSwipeRight: () -> Unit,
+    onAction: (MonthListAction) -> Unit,
 ) {
     val selectionMode = selectedIds.isNotEmpty()
     // 同一天只显示一次日期：分组标题写日期，组内条目的日期列留空但保持对齐
     val groups = remember(rows) { groupEntriesByDate(rows) }
     val today = LocalDate.now()
+    val listState = rememberLazyListState()
+
+    // 一滚动就等于离开了那一行：把展开的删除收回去
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) onAction(MonthListAction.Dismissed)
+    }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 10.dp.scaled()),
     ) {
@@ -558,11 +550,15 @@ private fun EntryList(
                     isOpen = row.id == openedRowId,
                     isSelectionMode = selectionMode,
                     isSelected = row.id in selectedIds,
-                    onOpenChange = { open -> onRowOpenChange(row.id, open) },
-                    onClick = { onRowClick(row.id) },
-                    onLongPress = { onRowLongPress(row.id) },
-                    onDelete = { onRowDelete(row.id) },
-                    onSwipeRight = onSwipeRight,
+                    onClick = { onAction(MonthListAction.RowTapped(row.id)) },
+                    onLongPress = { onAction(MonthListAction.RowLongPressed(row.id)) },
+                    onDelete = { onAction(MonthListAction.DeleteRequested(row.id)) },
+                    onDragSettled = { offsetPx, openWidthPx ->
+                        onAction(MonthListAction.RowDragSettled(row.id, offsetPx, openWidthPx))
+                    },
+                    onSwipeRight = { distancePx, thresholdPx ->
+                        onAction(MonthListAction.RowSwipeRight(distancePx, thresholdPx))
+                    },
                 )
             }
         }
@@ -597,22 +593,26 @@ private fun EntryRowItem(
     isOpen: Boolean,
     isSelectionMode: Boolean,
     isSelected: Boolean,
-    onOpenChange: (Boolean) -> Unit,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     onDelete: () -> Unit,
-    onSwipeRight: () -> Unit,
+    /** 拖动结束：把落点交给月度列表交互 module，由它判定该展开还是收回 */
+    onDragSettled: (offsetPx: Float, openWidthPx: Float) -> Unit,
+    /** 从原位右滑：把累计距离与阈值交给 module，由它判定要不要打开设置 */
+    onSwipeRight: (distancePx: Float, thresholdPx: Float) -> Unit,
 ) {
     val appColors = LocalAppColors.current
     val actionWidth = ACTION_WIDTH.scaled()
-    // 左滑要把「编辑 + 删除」两个按钮全部推出来，所以可滑动的距离是两个按钮的宽度和
-    val actionsWidthPx = with(LocalDensity.current) { (actionWidth * ACTION_COUNT).toPx() }
+    // 左滑只露出一个「删除」块，可滑动的距离就是它的宽度
+    val actionsWidthPx = with(LocalDensity.current) { actionWidth.toPx() }
     val offset = remember { Animatable(0f) }
     var rightDragDistance by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val rightSwipeThresholdPx = with(LocalDensity.current) { RIGHT_SWIPE_THRESHOLD.toPx() }
+    // 拖动回调挂在 key 只有 isSelectionMode 的 pointerInput 上，用最新值避免读到旧状态
+    val currentIsOpen by rememberUpdatedState(isOpen)
 
-    // 关闭其它行、或进入多选态时，把这一行收回原位
+    // 状态说这一行该展开 / 该收回、或进入选择态时，把它挪到位
     LaunchedEffect(isOpen, isSelectionMode) {
         offset.animateTo(if (isOpen && !isSelectionMode) -actionsWidthPx else 0f)
     }
@@ -644,6 +644,7 @@ private fun EntryRowItem(
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
                             if (dragAmount > 0f && offset.value == 0f) {
+                                // 从原位右滑：累计到阈值就交给 module 去开设置
                                 rightDragDistance += dragAmount
                             } else {
                                 rightDragDistance = 0f
@@ -655,25 +656,39 @@ private fun EntryRowItem(
                             }
                         },
                         onDragEnd = {
-                            if (rightDragDistance >= rightSwipeThresholdPx) {
-                                rightDragDistance = 0f
+                            val distance = rightDragDistance
+                            val landed = offset.value
+                            rightDragDistance = 0f
+                            if (distance >= rightSwipeThresholdPx) {
                                 scope.launch { offset.snapTo(0f) }
-                                onSwipeRight()
+                                onSwipeRight(distance, rightSwipeThresholdPx)
                             } else {
-                                rightDragDistance = 0f
-                                settle(offset.value, actionsWidthPx, scope, offset, onOpenChange)
+                                // 展开还是收回由 module 说了算
+                                onDragSettled(landed, actionsWidthPx)
+                                // 状态没变时（例如半开残留）这里按当前状态自己归位
+                                scope.launch {
+                                    offset.animateTo(
+                                        if (currentIsOpen && !isSelectionMode) -actionsWidthPx else 0f,
+                                    )
+                                }
                             }
                         },
                         onDragCancel = {
                             rightDragDistance = 0f
-                            settle(offset.value, actionsWidthPx, scope, offset, onOpenChange)
+                            onDragSettled(offset.value, actionsWidthPx)
+                            scope.launch {
+                                offset.animateTo(
+                                    if (currentIsOpen && !isSelectionMode) -actionsWidthPx else 0f,
+                                )
+                            }
                         },
                     )
                 }
                 .pointerInput(isSelectionMode, isOpen) {
                     detectTapGestures(
                         onTap = {
-                            if (!isSelectionMode && isOpen) onOpenChange(false) else onClick()
+                            // 点展开的那一行收回、点其它行打开账目，都由月度列表交互 module 判定
+                            onClick()
                         },
                         onLongPress = {
                             if (isSelectionMode) onClick() else onLongPress()
@@ -718,19 +733,6 @@ private fun EntryRowItem(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
-}
-
-/** 拖动结束后决定吸附到「展开」还是「收回」；判定为收回时手动收回，避免残留半开状态。 */
-private fun settle(
-    current: Float,
-    actionsWidthPx: Float,
-    scope: kotlinx.coroutines.CoroutineScope,
-    offset: Animatable<Float, *>,
-    onOpenChange: (Boolean) -> Unit,
-) {
-    val open = current <= -actionsWidthPx / 2f
-    if (!open) scope.launch { offset.animateTo(0f) }
-    onOpenChange(open)
 }
 
 @Composable
@@ -1114,10 +1116,7 @@ private val ACTION_WIDTH = 56.dp
 /** 日期列宽度：日期移到分组标题后，组内条目用这个宽度占位，保证分类左对齐。 */
 private val DATE_COLUMN_WIDTH = 52.dp
 
-/** 左滑露出的按钮个数。 */
-private const val ACTION_COUNT = 1
-
-/** 记录区右滑打开设置的触发距离。 */
+/** 内容区从原位右滑打开设置的触发距离（标题区不参与）。 */
 private val RIGHT_SWIPE_THRESHOLD = 72.dp
 
 private const val MONTHS_IN_YEAR = 12
@@ -1167,11 +1166,11 @@ private fun HomeContentPreview() {
                     scope = InsightScope.ELAPSED_DAYS,
                 ),
             ),
-            selectedIds = emptySet(),
-            openedRowId = NO_ROW,
-            pendingDeleteCount = 0,
+            listState = MonthListState(),
             themeMode = ThemeMode.SYSTEM,
             isExporting = false,
+            drawerState = rememberDrawerState(DrawerValue.Closed),
+            onAction = {},
             onBudgetSave = {},
             onBudgetClear = {},
             onBudgetUsePrevious = {},
@@ -1179,14 +1178,6 @@ private fun HomeContentPreview() {
             onExportCsv = {},
             onAddClick = {},
             onMonthSelect = {},
-            onRowClick = {},
-            onRowLongPress = {},
-            onRowOpenChange = { _, _ -> },
-            onRowDelete = {},
-            onSelectionDelete = {},
-            onSelectionCancel = {},
-            onDeleteConfirm = {},
-            onDeleteDismiss = {},
         )
     }
 }

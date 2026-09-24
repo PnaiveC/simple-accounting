@@ -34,25 +34,13 @@ class MappersTest {
         assertEquals(0L, record.updatedAtMillis)
     }
 
-    @Test
-    fun `账目实体转换为月度合计`() {
-        val entries = listOf(
-            entry(typeCode = EntryType.INCOME.code, amountCents = 10_000L),
-            entry(typeCode = EntryType.EXPENSE.code, amountCents = 3_00L),
-        )
-
-        val totals = entries.toMonthTotals()
-
-        assertEquals(10_000L, totals.incomeCents)
-        assertEquals(300L, totals.expenseCents)
-        assertEquals(9_700L, totals.balanceCents)
-    }
-
+    // 「实体列表 → 月度合计」这条路径在 S3 去掉了：汇总改由月度总览 module 从领域记录一次算完，
+    // 对应用例见 ui/MonthOverviewTest.kt。
     @Test
     fun `未知的收支类型编码会报错`() {
-        val entries = listOf(entry(typeCode = 9, amountCents = 100L))
+        val entry = entry(typeCode = 9, amountCents = 100L)
 
-        assertThrows(IllegalArgumentException::class.java) { entries.toMonthTotals() }
+        assertThrows(IllegalArgumentException::class.java) { entry.toRecord() }
     }
 
     private fun entry(typeCode: Int, amountCents: Long) = EntryEntity(

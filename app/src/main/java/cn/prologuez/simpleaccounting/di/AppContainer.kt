@@ -4,12 +4,16 @@ import android.content.Context
 import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
 import cn.prologuez.simpleaccounting.data.export.CsvExporter
 import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
+import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
 import cn.prologuez.simpleaccounting.data.repository.DataStoreLastUsedCategoryStore
 import cn.prologuez.simpleaccounting.data.repository.DataStoreThemeModeStore
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
 import cn.prologuez.simpleaccounting.data.repository.LastUsedCategoryStore
+import cn.prologuez.simpleaccounting.data.repository.RoomBudgetRepository
 import cn.prologuez.simpleaccounting.data.repository.ThemeModeStore
+import cn.prologuez.simpleaccounting.data.repository.RoomCategoryRepository
+import cn.prologuez.simpleaccounting.data.repository.RoomEntryRepository
 
 /**
  * 手工依赖装配：v1 规模小，不引入 Hilt。
@@ -21,15 +25,20 @@ class AppContainer(context: Context) {
     }
 
     val entryRepository: EntryRepository by lazy {
-        EntryRepository(database.entryDao())
+        RoomEntryRepository(database.entryDao())
     }
 
     val categoryRepository: CategoryRepository by lazy {
-        CategoryRepository(database.categoryDao())
+        RoomCategoryRepository(database.categoryDao())
     }
 
     val budgetRepository: BudgetRepository by lazy {
-        BudgetRepository(database.budgetDao())
+        RoomBudgetRepository(database.budgetDao())
+    }
+
+    /** 分类模块：可选项、默认选中与种子都由它保证，界面不再直接读分类仓库。 */
+    val categoryCatalog: CategoryCatalog by lazy {
+        CategoryCatalog(categoryRepository, lastUsedCategoryStore)
     }
 
     val lastUsedCategoryStore: LastUsedCategoryStore by lazy {

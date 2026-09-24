@@ -1,11 +1,11 @@
 package cn.prologuez.simpleaccounting.data
 
 import cn.prologuez.simpleaccounting.data.local.entity.EntryEntity
+import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
+import cn.prologuez.simpleaccounting.domain.Category
 import cn.prologuez.simpleaccounting.domain.EntryRecord
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.MoneyFlow
-import cn.prologuez.simpleaccounting.domain.MonthTotals
-import cn.prologuez.simpleaccounting.domain.calculateMonthTotals
 import java.time.LocalDate
 
 fun EntryEntity.toEntryType(): EntryType = EntryType.fromCode(type)
@@ -24,5 +24,13 @@ fun EntryEntity.toRecord(): EntryRecord = EntryRecord(
 
 fun List<EntryEntity>.toRecords(): List<EntryRecord> = map { it.toRecord() }
 
-fun List<EntryEntity>.toMonthTotals(): MonthTotals =
-    calculateMonthTotals(map { MoneyFlow(type = it.toEntryType(), amountCents = it.amountCents) })
+/** 存储实体 → 领域分类：让分类规则与 ViewModel 不再 import Room 实体。 */
+fun CategoryEntity.toCategory(): Category = Category(
+    id = id,
+    name = name,
+    type = EntryType.fromCode(type),
+    isArchived = isArchived,
+    sortOrder = sortOrder,
+)
+
+fun List<CategoryEntity>.toCategories(): List<Category> = map { it.toCategory() }
