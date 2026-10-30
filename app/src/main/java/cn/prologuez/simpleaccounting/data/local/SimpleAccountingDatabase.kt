@@ -9,13 +9,23 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import cn.prologuez.simpleaccounting.data.local.dao.BudgetDao
 import cn.prologuez.simpleaccounting.data.local.dao.CategoryDao
 import cn.prologuez.simpleaccounting.data.local.dao.EntryDao
+import cn.prologuez.simpleaccounting.data.local.dao.EntryTagDao
+import cn.prologuez.simpleaccounting.data.local.dao.TagDao
 import cn.prologuez.simpleaccounting.data.local.entity.BudgetEntity
 import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
 import cn.prologuez.simpleaccounting.data.local.entity.EntryEntity
+import cn.prologuez.simpleaccounting.data.local.entity.EntryTagCrossRef
+import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
 
 @Database(
-    entities = [EntryEntity::class, CategoryEntity::class, BudgetEntity::class],
-    version = 2,
+    entities = [
+        EntryEntity::class,
+        CategoryEntity::class,
+        BudgetEntity::class,
+        TagEntity::class,
+        EntryTagCrossRef::class,
+    ],
+    version = 3,
     exportSchema = true,
 )
 abstract class SimpleAccountingDatabase : RoomDatabase() {
@@ -25,6 +35,10 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
 
     abstract fun budgetDao(): BudgetDao
+
+    abstract fun tagDao(): TagDao
+
+    abstract fun entryTagDao(): EntryTagDao
 
     companion object {
         private const val DATABASE_NAME = "simple-accounting.db"
@@ -46,13 +60,40 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
             }
         }
 
+        /** v2 -> v3：新增标签表和账目—标签多对多关联，不改动已有账目与分类。 */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `tags` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`isArchived` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_name` ON `tags` (`name`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `entry_tags` (" +
+                        "`entryId` INTEGER NOT NULL, " +
+                        "`tagId` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`entryId`, `tagId`), " +
+                        "FOREIGN KEY(`entryId`) REFERENCES `entries`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE, " +
+                        "FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_entry_tags_tagId` " +
+                        "ON `entry_tags` (`tagId`)",
+                )
+            }
+        }
+
         fun build(context: Context): SimpleAccountingDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 SimpleAccountingDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

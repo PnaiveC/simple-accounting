@@ -20,6 +20,9 @@ interface EntryRepository {
     /** 观察某个月的账目，列表变化会自动推送给界面。 */
     fun observeMonth(month: YearMonth): Flow<List<EntryEntity>>
 
+    /** 观察任意日期区间，供月/年报表使用。 */
+    fun observeBetween(startDate: LocalDate, endDate: LocalDate): Flow<List<EntryEntity>>
+
     suspend fun getMonth(month: YearMonth): List<EntryEntity>
 
     suspend fun getById(id: Long): EntryEntity?
@@ -64,6 +67,9 @@ class RoomEntryRepository(
 
     override fun observeMonth(month: YearMonth): Flow<List<EntryEntity>> =
         entryDao.observeBetween(month.firstEpochDay(), month.lastEpochDay())
+
+    override fun observeBetween(startDate: LocalDate, endDate: LocalDate): Flow<List<EntryEntity>> =
+        entryDao.observeBetweenAscending(startDate.toEpochDay(), endDate.toEpochDay())
 
     override suspend fun getMonth(month: YearMonth): List<EntryEntity> =
         entryDao.getBetween(month.firstEpochDay(), month.lastEpochDay())

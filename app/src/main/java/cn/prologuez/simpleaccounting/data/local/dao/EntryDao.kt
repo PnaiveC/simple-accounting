@@ -24,6 +24,18 @@ interface EntryDao {
         """
         SELECT * FROM entries
         WHERE occurredOn BETWEEN :startEpochDay AND :endEpochDay
+        ORDER BY occurredOn ASC, createdAt ASC, id ASC
+        """,
+    )
+    fun observeBetweenAscending(
+        startEpochDay: Long,
+        endEpochDay: Long,
+    ): Flow<List<EntryEntity>>
+
+    @Query(
+        """
+        SELECT * FROM entries
+        WHERE occurredOn BETWEEN :startEpochDay AND :endEpochDay
         ORDER BY occurredOn DESC, createdAt DESC, id DESC
         """,
     )

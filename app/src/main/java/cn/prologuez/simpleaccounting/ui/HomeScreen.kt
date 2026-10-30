@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -61,10 +62,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -130,6 +135,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         factory = EntryFormViewModel.factory(
             entryRepository = container.entryRepository,
             categoryCatalog = container.categoryCatalog,
+            tagRepository = container.tagRepository,
         ),
     )
     val themeMode by settingsViewModel.themeMode.collectAsState()
@@ -139,6 +145,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     // 表单入口是导航，不属于月度列表交互，留在这里
     var formEntryId by rememberSaveable { mutableLongStateOf(FORM_CLOSED) }
     var isExporting by remember { mutableStateOf(false) }
+    var showReport by rememberSaveable { mutableStateOf(false) }
 
     // 月度列表的交互状态与规则都在 MonthListInteraction（见 docs/adr/0001）
     var listState by remember { mutableStateOf(MonthListState()) }
@@ -168,6 +175,11 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             onClose = { formEntryId = FORM_CLOSED },
             modifier = modifier,
         )
+        return
+    }
+
+    if (showReport) {
+        ReportScreen(onClose = { showReport = false })
         return
     }
 
@@ -215,6 +227,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             )
             formEntryId = FORM_NEW_ENTRY
         },
+        onReportClick = { showReport = true },
         onMonthSelect = { month ->
             viewModel.showMonth(month)
             dispatch(MonthListAction.MonthChanged)
@@ -238,6 +251,7 @@ private fun HomeContent(
     onThemeModeSelect: (ThemeMode) -> Unit,
     onExportCsv: () -> Unit,
     onAddClick: () -> Unit,
+    onReportClick: () -> Unit,
     onMonthSelect: (YearMonth) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -267,6 +281,7 @@ private fun HomeContent(
                     onPreviousMonth = { onMonthSelect(state.month.minusMonths(1)) },
                     onNextMonth = { onMonthSelect(state.month.plusMonths(1)) },
                     onBackgroundTap = { onAction(MonthListAction.Dismissed) },
+                    onReportClick = onReportClick,
                     onSettingsClick = {
                         scope.launch {
                             if (drawerState.currentValue == DrawerValue.Open) {
@@ -310,15 +325,17 @@ private fun HomeContent(
                             detectTapGestures { onAction(MonthListAction.Dismissed) }
                         },
                 ) {
-                    if (state.isEmpty) {
-                        EmptyHint(monthLabel = formatMonthLabel(state.month))
-                    } else {
-                        EntryList(
-                            rows = state.rows,
-                            selectedIds = listState.selectedIds,
-                            openedRowId = listState.openedRowId,
-                            onAction = onAction,
-                        )
+                    when {
+                        state.isLoading -> LoadingSkeleton()
+                        state.isEmpty -> EmptyHint(monthLabel = formatMonthLabel(state.month))
+                        else -> {
+                            EntryList(
+                                rows = state.rows,
+                                selectedIds = listState.selectedIds,
+                                openedRowId = listState.openedRowId,
+                                onAction = onAction,
+                            )
+                        }
                     }
                 }
 
@@ -369,6 +386,33 @@ private fun HomeContent(
     }
 }
 
+@Composable
+private fun ReportEntryGlyph(color: Color) {
+    Canvas(modifier = Modifier.size(22.dp.scaled())) {
+        val barWidth = size.width * 0.18f
+        val gap = size.width * 0.14f
+        val baseline = size.height * 0.84f
+        listOf(0.42f, 0.70f, 0.54f).forEachIndexed { index, heightFraction ->
+            val height = size.height * heightFraction
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(
+                    x = barWidth + index * (barWidth + gap),
+                    y = baseline - height,
+                ),
+                size = Size(barWidth, height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f),
+            )
+        }
+        drawLine(
+            color = color,
+            start = Offset(0f, baseline),
+            end = Offset(size.width, baseline),
+            strokeWidth = 2.dp.toPx(),
+        )
+    }
+}
+
 /**
  * 顶部栏：月份胶囊居中，两侧是上 / 下月快捷箭头，设置固定在左侧。
  *
@@ -381,6 +425,7 @@ private fun HomeTopBar(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onBackgroundTap: () -> Unit,
+    onReportClick: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
     Column {
@@ -441,6 +486,20 @@ private fun HomeTopBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(text = "⩸", style = MaterialTheme.typography.titleLarge)
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(48.dp.scaled())
+                    .clickable(
+                        onClickLabel = "统计报表",
+                        role = Role.Button,
+                        onClick = onReportClick,
+                    )
+                    .semantics { contentDescription = "统计报表" },
+                contentAlignment = Alignment.Center,
+            ) {
+                ReportEntryGlyph(color = MaterialTheme.colorScheme.onSurface)
             }
         }
         HorizontalDivider()
@@ -1102,6 +1161,68 @@ private fun EmptyHint(monthLabel: String) {
     )
 }
 
+/** 首帧直接显示主页骨架，不用人为延时或开屏动画遮挡数据库读取。 */
+@Composable
+private fun LoadingSkeleton() {
+    Column(modifier = Modifier.padding(top = 16.dp.scaled())) {
+        Text(
+            text = "勤开源，俭节流",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = "正在整理本月账目…",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalAppColors.current.secondaryText,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp.scaled(), bottom = 8.dp.scaled()),
+        )
+        repeat(3) { index ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp.scaled()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp.scaled())
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                Spacer(modifier = Modifier.width(12.dp.scaled()))
+                Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(if (index % 2 == 0) 0.42f else 0.58f)
+                            .height(14.dp.scaled())
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
+                    Spacer(modifier = Modifier.height(7.dp.scaled()))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.28f)
+                            .height(10.dp.scaled())
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(72.dp.scaled())
+                        .height(16.dp.scaled())
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
 private fun EntryType.amountColor(appColors: AppColors): Color = when (this) {
     EntryType.INCOME -> appColors.income
     EntryType.EXPENSE -> appColors.expense
@@ -1177,6 +1298,7 @@ private fun HomeContentPreview() {
             onThemeModeSelect = {},
             onExportCsv = {},
             onAddClick = {},
+            onReportClick = {},
             onMonthSelect = {},
         )
     }

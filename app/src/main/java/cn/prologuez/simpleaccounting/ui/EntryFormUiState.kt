@@ -3,6 +3,7 @@ package cn.prologuez.simpleaccounting.ui
 import cn.prologuez.simpleaccounting.domain.CategoryOption
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.Money
+import cn.prologuez.simpleaccounting.domain.TagOption
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -80,11 +81,14 @@ data class EntryFormUiState(
     val today: LocalDate = LocalDate.now(),
     val categories: List<CategoryOption> = emptyList(),
     val selectedCategoryId: Long? = null,
+    val tags: List<TagOption> = emptyList(),
+    val selectedTagIds: Set<Long> = emptySet(),
     /** 编辑时展示的录入时间与最后修改时间（epoch millis）。 */
     val createdAtMillis: Long? = null,
     val updatedAtMillis: Long? = null,
     /** 分类管理里的错误提示，例如名称重复或不能删掉最后一个分类。 */
     val categoryError: String? = null,
+    val tagError: String? = null,
     val errorMessage: String? = null,
 ) {
     /** 输入换算成的分数；空或非法时为 null。 */

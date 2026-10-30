@@ -14,6 +14,8 @@ import cn.prologuez.simpleaccounting.data.repository.RoomBudgetRepository
 import cn.prologuez.simpleaccounting.data.repository.ThemeModeStore
 import cn.prologuez.simpleaccounting.data.repository.RoomCategoryRepository
 import cn.prologuez.simpleaccounting.data.repository.RoomEntryRepository
+import cn.prologuez.simpleaccounting.data.repository.RoomTagRepository
+import cn.prologuez.simpleaccounting.data.repository.TagRepository
 
 /**
  * 手工依赖装配：v1 规模小，不引入 Hilt。
@@ -34,6 +36,13 @@ class AppContainer(context: Context) {
 
     val budgetRepository: BudgetRepository by lazy {
         RoomBudgetRepository(database.budgetDao())
+    }
+
+    val tagRepository: TagRepository by lazy {
+        RoomTagRepository(
+            tagDao = database.tagDao(),
+            entryTagDao = database.entryTagDao(),
+        )
     }
 
     /** 分类模块：可选项、默认选中与种子都由它保证，界面不再直接读分类仓库。 */

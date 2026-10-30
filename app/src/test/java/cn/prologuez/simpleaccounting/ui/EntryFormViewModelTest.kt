@@ -40,6 +40,7 @@ class EntryFormViewModelTest {
     private fun entryFormViewModel() = EntryFormViewModel(
         entryRepository = ledger.entries,
         categoryCatalog = catalog,
+        tagRepository = ledger.tags,
         today = { today },
     )
 
@@ -125,6 +126,55 @@ class EntryFormViewModelTest {
 
         assertEquals(1_000L, state.createdAtMillis)
         assertEquals(2_000L, state.updatedAtMillis)
+    }
+
+    @Test
+    fun `可以新建标签并为账目多选多个标签`() = runBlocking {
+        val viewModel = opened(null)
+        val finished = mutableListOf<Unit>()
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            viewModel.finished.collect { finished += it }
+        }
+
+        viewModel.onAddTag("出差")
+        viewModel.onAddTag("聚餐")
+        val withTags = awaitState(viewModel) {
+            it.tags.map { tag -> tag.name }.containsAll(listOf("出差", "聚餐"))
+        }
+        val tripId = withTags.tags.first { it.name == "出差" }.id
+        val mealId = withTags.tags.first { it.name == "聚餐" }.id
+        if (tripId !in withTags.selectedTagIds) viewModel.onTagToggle(tripId)
+        if (mealId !in withTags.selectedTagIds) viewModel.onTagToggle(mealId)
+
+        viewModel.onKey(KeypadKey.ONE)
+        viewModel.onKey(KeypadKey.ZERO)
+        viewModel.onKey(KeypadKey.ZERO)
+        viewModel.onSave()
+        awaitUntil { finished.size == 1 }
+
+        val saved = ledger.entries.getAll().single()
+        assertEquals(setOf(tripId, mealId), ledger.tags.tagIdsForEntry(saved.id))
+        collector.cancel()
+    }
+
+    @Test
+    fun `编辑已有账目时回填多标签，归档标签仍明确标记`() = runBlocking {
+        val tripId = ledger.tags.add("出差")
+        val mealId = ledger.tags.add("聚餐")
+        val id = ledger.entries.add(
+            type = EntryType.EXPENSE,
+            amountCents = 3_250L,
+            categoryId = categoryIdOf("交通"),
+            occurredOn = LocalDate.of(2026, 9, 3),
+        )
+        ledger.tags.replaceEntryTags(id, setOf(tripId, mealId))
+        ledger.tags.archive(mealId)
+
+        val viewModel = opened(id)
+        val state = awaitState(viewModel) { !it.isLoading }
+
+        assertEquals(setOf(tripId, mealId), state.selectedTagIds)
+        assertEquals("聚餐（已删除）", state.tags.first { it.id == mealId }.displayName)
     }
 
     @Test

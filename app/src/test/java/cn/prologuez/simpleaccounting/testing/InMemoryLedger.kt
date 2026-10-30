@@ -3,12 +3,16 @@ package cn.prologuez.simpleaccounting.testing
 import cn.prologuez.simpleaccounting.data.DefaultCategories
 import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
 import cn.prologuez.simpleaccounting.data.local.entity.EntryEntity
+import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
 import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
 import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
+import cn.prologuez.simpleaccounting.data.repository.EntryTagLink
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
 import cn.prologuez.simpleaccounting.data.repository.LastUsedCategoryStore
 import cn.prologuez.simpleaccounting.data.repository.ThemeModeStore
+import cn.prologuez.simpleaccounting.data.repository.TagRepository
 import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.domain.Tag
 import cn.prologuez.simpleaccounting.domain.ThemeMode
 import cn.prologuez.simpleaccounting.domain.firstEpochDay
 import cn.prologuez.simpleaccounting.domain.lastEpochDay
@@ -34,16 +38,21 @@ class InMemoryLedger(now: () -> Long = { 0L }) {
     val categories: CategoryRepository = InMemoryCategoryRepository(state)
 
     val budgets: BudgetRepository = InMemoryBudgetRepository(state)
+
+    val tags: TagRepository = InMemoryTagRepository(state)
 }
 
 /** 三个内存仓库共用的那份数据。 */
 private class LedgerState(private val now: () -> Long) {
     var nextEntryId = 1L
     var nextCategoryId = 1L
+    var nextTagId = 1L
 
     val entries = MutableStateFlow<List<EntryEntity>>(emptyList())
     val categories = MutableStateFlow<List<CategoryEntity>>(emptyList())
     val budgets = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val tags = MutableStateFlow<List<TagEntity>>(emptyList())
+    val entryTags = MutableStateFlow<Map<Long, Set<Long>>>(emptyMap())
 
     fun timestamp(): Long = now()
 }
@@ -62,6 +71,9 @@ private val BY_DAY_ASC = compareBy<EntryEntity> { it.occurredOn }
 private val BY_SORT_ORDER = compareBy<CategoryEntity> { it.sortOrder }.thenBy { it.id }
 
 private const val MAX_CATEGORY_NAME_LENGTH = 12
+private const val MAX_TAG_NAME_LENGTH = 12
+
+private fun TagEntity.toTag(): Tag = Tag(id = id, name = name, isArchived = isArchived)
 
 private fun List<EntryEntity>.inMonth(month: YearMonth): List<EntryEntity> =
     filter { it.occurredOn in month.firstEpochDay()..month.lastEpochDay() }
@@ -72,6 +84,14 @@ private class InMemoryEntryRepository(private val state: LedgerState) : EntryRep
 
     override fun observeMonth(month: YearMonth): Flow<List<EntryEntity>> =
         state.entries.map { list -> list.inMonth(month).sortedWith(BY_DAY_DESC) }
+
+    override fun observeBetween(
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Flow<List<EntryEntity>> = state.entries.map { list ->
+        list.filter { it.occurredOn in startDate.toEpochDay()..endDate.toEpochDay() }
+            .sortedWith(BY_DAY_ASC)
+    }
 
     override suspend fun getMonth(month: YearMonth): List<EntryEntity> =
         state.entries.value.inMonth(month).sortedWith(BY_DAY_DESC)
@@ -132,12 +152,79 @@ private class InMemoryEntryRepository(private val state: LedgerState) : EntryRep
 
     override suspend fun delete(entryId: Long) {
         state.entries.value = state.entries.value.filterNot { it.id == entryId }
+        state.entryTags.value = state.entryTags.value - entryId
     }
 
     override suspend fun delete(entryIds: List<Long>) {
         if (entryIds.isEmpty()) return
         val ids = entryIds.toSet()
         state.entries.value = state.entries.value.filterNot { it.id in ids }
+        state.entryTags.value = state.entryTags.value - ids
+    }
+}
+
+private class InMemoryTagRepository(private val state: LedgerState) : TagRepository {
+
+    override fun observeAllIncludingArchived(): Flow<List<Tag>> =
+        state.tags.map { tags -> tags.sortedBy { it.id }.map(TagEntity::toTag) }
+
+    override suspend fun getAllIncludingArchived(): List<Tag> =
+        state.tags.value.sortedBy { it.id }.map(TagEntity::toTag)
+
+    override suspend fun tagIdsForEntry(entryId: Long): Set<Long> =
+        state.entryTags.value[entryId].orEmpty()
+
+    override fun observeLinksBetween(
+        startEpochDay: Long,
+        endEpochDay: Long,
+    ): Flow<List<EntryTagLink>> =
+        kotlinx.coroutines.flow.combine(state.entries, state.entryTags) { entries, assignments ->
+            val idsInRange = entries
+                .filter { it.occurredOn in startEpochDay..endEpochDay }
+                .mapTo(mutableSetOf()) { it.id }
+            assignments.flatMap { (entryId, tagIds) ->
+                if (entryId !in idsInRange) {
+                    emptyList()
+                } else {
+                    tagIds.sorted().map { EntryTagLink(entryId = entryId, tagId = it) }
+                }
+            }
+        }
+
+    override suspend fun add(name: String): Long {
+        val normalized = name.trim()
+        require(normalized.isNotEmpty()) { "标签名称不能为空" }
+        require(normalized.length <= MAX_TAG_NAME_LENGTH) {
+            "标签名称最多 $MAX_TAG_NAME_LENGTH 个字"
+        }
+        val existing = state.tags.value.firstOrNull { it.name == normalized }
+        if (existing != null) {
+            require(existing.isArchived) { "标签已存在" }
+            state.tags.value = state.tags.value.map {
+                if (it.id == existing.id) it.copy(isArchived = false) else it
+            }
+            return existing.id
+        }
+        val id = state.nextTagId++
+        state.tags.value = state.tags.value + TagEntity(id = id, name = normalized)
+        return id
+    }
+
+    override suspend fun archive(tagId: Long) {
+        val tag = requireNotNull(state.tags.value.firstOrNull { it.id == tagId }) {
+            "标签不存在：$tagId"
+        }
+        require(!tag.isArchived) { "标签已删除" }
+        state.tags.value = state.tags.value.map {
+            if (it.id == tagId) it.copy(isArchived = true) else it
+        }
+    }
+
+    override suspend fun replaceEntryTags(entryId: Long, tagIds: Set<Long>) {
+        requireNotNull(state.entries.value.firstOrNull { it.id == entryId }) {
+            "账目不存在：$entryId"
+        }
+        state.entryTags.value = state.entryTags.value + (entryId to tagIds)
     }
 }
 

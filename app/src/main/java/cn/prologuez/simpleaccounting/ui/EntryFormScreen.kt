@@ -84,12 +84,16 @@ fun EntryFormScreen(
         onKey = viewModel::onKey,
         onTypeChange = viewModel::onTypeChange,
         onCategorySelect = viewModel::onCategorySelect,
+        onTagToggle = viewModel::onTagToggle,
         onNoteChange = viewModel::onNoteChange,
         onDateChange = viewModel::onDateChange,
         onToday = viewModel::onToday,
         onAddCategory = viewModel::onAddCategory,
         onDeleteCategory = viewModel::onDeleteCategory,
         onCategoryErrorClear = viewModel::onCategoryErrorClear,
+        onAddTag = viewModel::onAddTag,
+        onArchiveTag = viewModel::onArchiveTag,
+        onTagErrorClear = viewModel::onTagErrorClear,
         onSave = viewModel::onSave,
         onClose = onClose,
         modifier = modifier,
@@ -102,18 +106,23 @@ private fun EntryFormContent(
     onKey: (KeypadKey) -> Unit,
     onTypeChange: (EntryType) -> Unit,
     onCategorySelect: (Long) -> Unit,
+    onTagToggle: (Long) -> Unit,
     onNoteChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
     onToday: () -> Unit,
     onAddCategory: (String) -> Unit,
     onDeleteCategory: (Long) -> Unit,
     onCategoryErrorClear: () -> Unit,
+    onAddTag: (String) -> Unit,
+    onArchiveTag: (Long) -> Unit,
+    onTagErrorClear: () -> Unit,
     onSave: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
     var showCategoryManager by remember { mutableStateOf(false) }
+    var showTagManager by remember { mutableStateOf(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -139,6 +148,11 @@ private fun EntryFormContent(
                     state = state,
                     onCategorySelect = onCategorySelect,
                     onManageClick = { showCategoryManager = true },
+                )
+                TagSection(
+                    state = state,
+                    onTagToggle = onTagToggle,
+                    onManageClick = { showTagManager = true },
                 )
 
                 SectionLabel(text = "描述", modifier = Modifier.padding(top = 16.dp.scaled()))
@@ -220,6 +234,20 @@ private fun EntryFormContent(
             onDismiss = {
                 showCategoryManager = false
                 onCategoryErrorClear()
+            },
+        )
+    }
+
+    if (showTagManager) {
+        TagManagerDialog(
+            tags = state.tags.filterNot { it.isArchived },
+            error = state.tagError,
+            onAdd = onAddTag,
+            onArchive = onArchiveTag,
+            onErrorClear = onTagErrorClear,
+            onDismiss = {
+                showTagManager = false
+                onTagErrorClear()
             },
         )
     }
@@ -431,6 +459,209 @@ private fun CategoryChip(
             text = option.displayName,
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagSection(
+    state: EntryFormUiState,
+    onTagToggle: (Long) -> Unit,
+    onManageClick: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp.scaled())) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionLabel(text = "标签（可多选）", modifier = Modifier.weight(1f))
+            TextButton(onClick = onManageClick) { Text("管理") }
+        }
+        if (state.tags.isEmpty()) {
+            Text(
+                text = "还没有标签，可在「管理」里新建。",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalAppColors.current.secondaryText,
+                modifier = Modifier.padding(top = 4.dp.scaled()),
+            )
+        } else {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp.scaled()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp.scaled()),
+            ) {
+                state.tags.forEach { option ->
+                    TagChip(
+                        option = option,
+                        selected = option.id in state.selectedTagIds,
+                        onClick = { onTagToggle(option.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagChip(
+    option: cn.prologuez.simpleaccounting.domain.TagOption,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .height(34.dp.scaled())
+            .clip(RoundedCornerShape(17.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                shape = RoundedCornerShape(17.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp.scaled()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (selected) "✓ ${option.displayName}" else option.displayName,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
+    }
+}
+
+@Composable
+private fun TagManagerDialog(
+    tags: List<cn.prologuez.simpleaccounting.domain.TagOption>,
+    error: String?,
+    onAdd: (String) -> Unit,
+    onArchive: (Long) -> Unit,
+    onErrorClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var newName by remember { mutableStateOf("") }
+    var pendingAddName by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<cn.prologuez.simpleaccounting.domain.TagOption?>(null) }
+
+    LaunchedEffect(tags, pendingAddName) {
+        val pending = pendingAddName ?: return@LaunchedEffect
+        if (tags.any { it.name == pending }) {
+            newName = ""
+            pendingAddName = null
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("管理标签") },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = {
+                        newName = it
+                        if (error != null) onErrorClear()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("新标签名称") },
+                    trailingIcon = {
+                        TextButton(
+                            onClick = {
+                                pendingAddName = newName.trim()
+                                onAdd(newName)
+                            },
+                            enabled = newName.isNotBlank(),
+                        ) {
+                            Text("添加")
+                        }
+                    },
+                )
+                if (error != null) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp.scaled()),
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp.scaled()))
+                if (tags.isEmpty()) {
+                    Text(
+                        text = "暂无标签",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalAppColors.current.secondaryText,
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 320.dp.scaled())
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        tags.forEach { tag ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp.scaled()),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = tag.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { pendingDelete = tag }) {
+                                    Text("删除", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp.scaled()))
+                Text(
+                    text = "删除采用归档，历史账目仍保留标签名。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalAppColors.current.secondaryText,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
+        },
+    )
+
+    pendingDelete?.let { tag ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("确定删除标签吗？") },
+            text = { Text("「${tag.name}」删除后将不再出现在新账目里，历史记录不受影响。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onArchive(tag.id)
+                        pendingDelete = null
+                    },
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            },
         )
     }
 }
@@ -672,12 +903,16 @@ private fun EntryFormPreview() {
             onKey = {},
             onTypeChange = {},
             onCategorySelect = {},
+            onTagToggle = {},
             onNoteChange = {},
             onDateChange = {},
             onToday = {},
             onAddCategory = {},
             onDeleteCategory = {},
             onCategoryErrorClear = {},
+            onAddTag = {},
+            onArchiveTag = {},
+            onTagErrorClear = {},
             onSave = {},
             onClose = {},
         )

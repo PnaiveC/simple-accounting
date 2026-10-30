@@ -1,8 +1,8 @@
 # EXPERIENCE.md（simple-accounting）
 
-> 交接文档。新会话只读三份：[`../plan.md`](../plan.md)、[`v0.1.3-tasks.md`](v0.1.3-tasks.md)、本文件。
+> 交接文档。新会话先读 [`../plan.md`](../plan.md)、最新的 [`v0.3.0-tasks.md`](v0.3.0-tasks.md) 与本文件。
 > 旧版本细节已归档到 [`archive/`](archive/)，非必要不读。
-> 最近更新：2026-09-19（v0.1.3 界面细节完善：预算阈值 25%、日期分组列表 + 分类图标、月份胶囊 + 箭头）
+> 最近更新：2026-10-30（v0.3.0：冷启动直进主页、标签、多维统计报表与筛选）
 
 ## 1. 现状
 
@@ -13,7 +13,8 @@
 - v0.2.0 代码已完成、等验收：架构收口（不加功能），`versionCode 4` / `versionName 0.2.0`；实施记录见 [`v0.2.0-tasks.md`](v0.2.0-tasks.md)
   - 月度列表交互收成 `ui/MonthListInteraction.kt`（纯 reducer）；三个仓库接口化 + 内存 adapter，ViewModel 测试搬上 JVM
   - 月度总览收成 `ui/MonthOverview.kt`；分类规则收成 `domain/Category.kt` + `data/repository/CategoryCatalog.kt`
-  - 测试：`testDebugUnitTest` 124 例（JVM，秒级）+ `connectedDebugAndroidTest` 40 例（Room / DAO / 迁移 / DataStore）
+- v0.3.0 代码已完成、等验收：标签 + 多维统计报表 + 三类筛选 + 冷启动直进主页，`versionCode 5` / `versionName 0.3.0`；实施记录见 [`v0.3.0-tasks.md`](v0.3.0-tasks.md)
+- 测试：`testDebugUnitTest` 通过；`connectedDebugAndroidTest` 44 例通过（Room / DAO / 迁移 / DataStore）
 - 交付 APK：`app/build/outputs/apk/debug/app-debug.apk`（需要版本名时自行改名）
 - 技术栈：Kotlin + Jetpack Compose + Room + DataStore，Material 3
 - minSdk 26 / compileSdk 与 targetSdk 36 / JDK 21（Zulu）；包名 `cn.prologuez.simpleaccounting`
@@ -41,9 +42,11 @@
 | `entries` | id、amountCents（Long，分，恒正）、type（0 支出 / 1 收入）、categoryId、note、occurredOn（epochDay）、createdAt、updatedAt；索引 `occurredOn` |
 | `categories` | id、name、type、sortOrder、isArchived；种子：吃饭/娱乐/交通/生活/其它 |
 | `budgets`（v0.1.2 起） | `yearMonth`（String，主键，`2026-09`）、amountCents；不存记录或 0 都表示未设置 |
+| `tags`（v0.3.0 起） | id、name（唯一）、isArchived；删除采用归档 |
+| `entry_tags`（v0.3.0 起） | entryId + tagId 联合主键，账目与标签多对多；删账目级联，标签归档不删关系 |
 | DataStore | `themeMode`（SYSTEM 默认 / LIGHT / DARK）、`lastUsedCategoryId.0` 与 `.1`（按收支类型记住上次分类） |
 
-数据库当前 v2（`MIGRATION_1_2` 只建 `budgets` 表，不重建）。`app/schemas/1.json` 是 v1 迁移测试的输入，`2.json` 是当前版本，**都不要删**；`app/schemas` 已挂进 androidTest assets。
+数据库当前 v3（`MIGRATION_1_2` 建 `budgets`，`MIGRATION_2_3` 建标签与关联，不重建旧表）。`app/schemas/1.json`、`2.json` 是迁移测试输入，`3.json` 是当前版本，**都不要删**；`app/schemas` 已挂进 androidTest assets。
 
 ## 4. 环境与命令
 
@@ -66,6 +69,7 @@
 | 大字体挤坏布局 | 间距随 `fontScale` 缩放（只放大、封顶 1.35）；分类标签用 `FlowRow`；三档字体只在最终验收跑一次 |
 | 断言依赖「默认值」 | 别靠记忆，查种子常量（默认分类是「其它」，不是「吃饭」） |
 | 布局/手势问题读代码看不出来 | 必须模拟器实跑再交付；左滑宽度、标签裁切都是截图才发现的 |
+| 环形图两个 pointerInput 抢手势 | 点击和旋转放同一个 `awaitEachGesture`，横向拖动累计阈值后消费；实机 swip 验证 |
 | Room 迁移测试报「找不到 schema」 | `app/schemas` 必须加进 androidTest 的 assets（`sourceSets.getByName("androidTest").assets.srcDir(...)`） |
 | 迁移测试抛 `AbstractMethodError: GeneratedSerializer.typeParametersSerializers` | Room 2.8.5 的迁移库以 kotlinx-serialization 1.8.1 编译，androidx 传递依赖压到 1.7.3 会加载失败；用版本约束统一到 1.8.1（AGP consistent resolution 会让 androidTest 跟随主工程版本） |
 | 大字号下两端文字贴在一起 | `Modifier.weight(1f)` 只能分开，长文本仍会顶到邻居；中间补固定间隙 + 左侧 `TextOverflow.Ellipsis` |

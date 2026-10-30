@@ -7,8 +7,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
+import cn.prologuez.simpleaccounting.data.repository.TagRepository
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.Money
+import cn.prologuez.simpleaccounting.domain.tagOptions
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,7 @@ import kotlinx.coroutines.launch
 class EntryFormViewModel(
     private val entryRepository: EntryRepository,
     private val categoryCatalog: CategoryCatalog,
+    private val tagRepository: TagRepository,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
@@ -64,12 +67,15 @@ class EntryFormViewModel(
         val currentEntryId = entryId
         if (currentEntryId == null) {
             val type = EntryType.EXPENSE
+            val selectedTagIds = emptySet<Long>()
             _state.update {
                 it.copy(
                     isLoading = false,
                     type = type,
                     categories = categoryCatalog.optionsFor(type),
                     selectedCategoryId = categoryCatalog.defaultCategoryId(type),
+                    tags = tagOptions(tagRepository.getAllIncludingArchived(), selectedTagIds),
+                    selectedTagIds = selectedTagIds,
                 )
             }
             return
@@ -81,6 +87,7 @@ class EntryFormViewModel(
             return
         }
         val type = EntryType.fromCode(entry.type)
+        val selectedTagIds = tagRepository.tagIdsForEntry(entry.id)
         _state.update {
             it.copy(
                 isLoading = false,
@@ -90,6 +97,8 @@ class EntryFormViewModel(
                 date = LocalDate.ofEpochDay(entry.occurredOn),
                 categories = categoryCatalog.optionsFor(type, entry.categoryId),
                 selectedCategoryId = entry.categoryId,
+                tags = tagOptions(tagRepository.getAllIncludingArchived(), selectedTagIds),
+                selectedTagIds = selectedTagIds,
                 createdAtMillis = entry.createdAt,
                 updatedAtMillis = entry.updatedAt,
             )
@@ -116,6 +125,59 @@ class EntryFormViewModel(
 
     fun onCategorySelect(categoryId: Long) {
         _state.update { it.copy(selectedCategoryId = categoryId) }
+    }
+
+    fun onTagToggle(tagId: Long) {
+        _state.update {
+            val selected = if (tagId in it.selectedTagIds) {
+                it.selectedTagIds - tagId
+            } else {
+                it.selectedTagIds + tagId
+            }
+            it.copy(selectedTagIds = selected)
+        }
+    }
+
+    fun onAddTag(name: String) {
+        viewModelScope.launch {
+            runCatching { tagRepository.add(name) }
+                .onSuccess { newTagId ->
+                    _state.update {
+                        val selected = it.selectedTagIds + newTagId
+                        it.copy(
+                            tags = tagOptions(tagRepository.getAllIncludingArchived(), selected),
+                            selectedTagIds = selected,
+                            tagError = null,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(tagError = error.message ?: "添加标签失败") }
+                }
+        }
+    }
+
+    fun onArchiveTag(tagId: Long) {
+        viewModelScope.launch {
+            runCatching { tagRepository.archive(tagId) }
+                .onSuccess {
+                    _state.update {
+                        val selected = it.selectedTagIds - tagId
+                        it.copy(
+                            tags = tagOptions(tagRepository.getAllIncludingArchived(), selected),
+                            selectedTagIds = selected,
+                            tagError = null,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(tagError = error.message ?: "删除标签失败") }
+                }
+        }
+    }
+
+    fun onTagErrorClear() {
+        _state.update { it.copy(tagError = null) }
     }
 
     fun onNoteChange(note: String) {
@@ -189,10 +251,11 @@ class EntryFormViewModel(
         val current = _state.value
         val amountCents = current.amountCents ?: return
         val categoryId = current.selectedCategoryId ?: return
+        val selectedTagIds = current.selectedTagIds
         val savedEntryId = entryId
         viewModelScope.launch {
             runCatching {
-                if (savedEntryId == null) {
+                val resultId = if (savedEntryId == null) {
                     entryRepository.add(
                         type = current.type,
                         amountCents = amountCents,
@@ -209,7 +272,9 @@ class EntryFormViewModel(
                         occurredOn = current.date,
                         note = current.note.trim(),
                     )
+                    savedEntryId
                 }
+                tagRepository.replaceEntryTags(resultId, selectedTagIds)
             }.onSuccess {
                 // 记住这次的分类，下次记同一类型时默认选中
                 categoryCatalog.rememberSelection(current.type, categoryId)
@@ -225,11 +290,13 @@ class EntryFormViewModel(
         fun factory(
             entryRepository: EntryRepository,
             categoryCatalog: CategoryCatalog,
+            tagRepository: TagRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EntryFormViewModel(
                     entryRepository = entryRepository,
                     categoryCatalog = categoryCatalog,
+                    tagRepository = tagRepository,
                 )
             }
         }
