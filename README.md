@@ -1,43 +1,69 @@
-# simple-accounting
+# 节流记账（simple-accounting）
 
-安卓手机记账工具：记录日常收支，看清钱花在哪里，警惕财富在不知不觉中流失。
+一个本地优先的安卓记账工具，用于快速记录日常收支，并通过预算、月度对比和多维报表发现消费结构。
 
-> 状态：**v0.3.1（启动与多维统计）：冷启动直进主页、标签、月/年统计报表与筛选，待真机确认**
+当前版本：`0.3.1`（versionCode 5）。核心数据保存在设备本地，无需登录。
 
-## 文档
+项目现状见 [PROJECT-BASELINE.md](docs/PROJECT-BASELINE.md)，交接说明见 [HANDOFF.md](docs/HANDOFF.md)，技术经验见 [EXPERIENCE.md](docs/EXPERIENCE.md)。
 
-| 文档 | 内容 |
-| --- | --- |
-| [plan.md](plan.md) | 产品动机与既有需求；版本状态已过期，改前需用户同意 |
-| [docs/PROJECT-BASELINE.md](docs/PROJECT-BASELINE.md) | 当前功能、数据链路、缺口与可核实指标 |
-| [docs/HANDOFF.md](docs/HANDOFF.md) | 当前状态、风险与后续演进顺序（新会话先读） |
-| [docs/EXPERIENCE.md](docs/EXPERIENCE.md) | 技术约定、踩坑与验证命令 |
-| [docs/archive/](docs/archive/) | 历史版本、PRD 与未完成诉求归档 |
+## 核心功能
+
+- 快速记一笔：自绘数字键盘，默认当天和上次使用的分类。
+- 账目管理：按月查看、点击编辑、左滑删除、长按多选批量删除。
+- 预算与觉察：设置当月预算，查看余量、超支状态、月度变化和日均支出。
+- 分类与标签：按收支类型维护分类；账目支持多标签，删除采用归档。
+- 多维统计：月/年总览、趋势图、分类/标签环形图、逐日明细，以及金额、分类、收支类型筛选。
+- 数据设置：深色/浅色/跟随系统主题，全部账目导出为 CSV 并调用系统分享。
 
 ## 技术栈
 
-应用名「节流记账」，Kotlin + Jetpack Compose（原生 Android），Room 本地存储，Material 3 主题。
+- Kotlin 2.3.10
+- Jetpack Compose + Material 3
+- Room 2.8.5
+- DataStore
+- 单 Activity、ViewModel + StateFlow、Repository
+- Gradle 8.13、AGP 8.13.2、KSP 2.3.10
+- minSdk 26，compileSdk / targetSdk 36
 
-## 本机环境（已具备）
+## 快速开始
 
-JDK 21（Zulu）、Android SDK（`android-36`、build-tools 36.1.0、platform-tools、emulator）、AVD `Medium_Phone_API_36.1`。
+环境要求：
 
-首次构建需联网下载 Gradle 与 AGP 依赖，建议使用国内 Maven 镜像。
+- JDK 21
+- Android SDK 36
+- 可用模拟器或 Android 真机
 
-## v0.1.0 范围（已交付，tag `v1-mvp`）
+```powershell
+# JVM 单元测试
+.\gradlew.bat testDebugUnitTest --console=plain
 
-查看历史账目、记一笔、编辑/删除、切换月份、主题切换（深色/浅色/随系统）、本地持久化 + CSV 导出。
+# 仪器测试（需要已连接模拟器或真机）
+.\gradlew.bat connectedDebugAndroidTest --console=plain
 
-预算栏、规划栏、周预算分配、觉察式对比不在 v0.1.0；其中预算栏与觉察视图排入 v0.1.2。
+# 构建 debug APK
+.\gradlew.bat assembleDebug --console=plain
+```
 
-## v0.1.2 范围（已交付，tag `v0.1.2`）
+APK 输出位置：`app/build/outputs/apk/debug/app-debug.apk`。
 
-当月总预算与余量提醒（阈值配色 + 进度条 + 百分比文字）、预算编辑（修改 / 清除 / 沿用上月）、觉察视图（本月支出 vs 上月、日均支出，可展开明细）。周预算、规划栏、删除撤销仍不做。
+## 项目结构
 
-## v0.1.3 范围（已提交）
-
-界面细节完善：预算阈值改成 25% 单档（橙字 + 黄条 + 超支 ⚠️）、账目列表按日期分组并加分类图标与细横线分隔、金额等宽右对齐、顶部月份改成胶囊 + 上下月箭头。周预算、规划栏、删除撤销仍未排期。
-
-## v0.3.1 范围（当前）
-
-冷启动取消固定开屏动画并直接显示主页；新增标签管理与账单多选标签；新增独立月 / 年统计报表，支持金额、分类、收支类型筛选、趋势图、全量分类 / 标签环形图和逐日明细。
+```text
+simple-accounting/
+├─ app/
+│  ├─ schemas/                  # Room schema（迁移测试依赖）
+│  └─ src/
+│     ├─ main/java/...          # Android UI、ViewModel、领域逻辑与数据层
+│     ├─ test/                  # JVM 单元测试
+│     └─ androidTest/           # Room、迁移、Repository、DataStore、CSV 测试
+├─ docs/
+│  ├─ PROJECT-BASELINE.md       # 当前事实底稿
+│  ├─ HANDOFF.md                # 交接与演进说明
+│  ├─ EXPERIENCE.md             # 技术经验与验证命令
+│  ├─ adr/                      # 架构决策记录
+│  └─ archive/                  # 历史版本、PRD 与旧任务归档
+├─ gradle/
+│  └─ libs.versions.toml        # 依赖版本目录
+├─ plan.md                      # 早期需求文档（版本状态已过期）
+└─ gradle.properties
+```
