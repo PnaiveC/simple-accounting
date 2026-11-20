@@ -2,27 +2,21 @@
 
 安卓手机记账工具：记录日常收支，看清钱花在哪里，警惕财富在不知不觉中流失。
 
-> 状态：**v0.3.0（启动与多维统计）：冷启动直进主页、标签、月/年统计报表与筛选，等用户真机确认**
+> 状态：**v0.3.1（启动与多维统计）：冷启动直进主页、标签、月/年统计报表与筛选，待真机确认**
 
 ## 文档
 
 | 文档 | 内容 |
 | --- | --- |
-| [plan.md](plan.md) | 需求主文档（定位、布局、功能范围、开发纪律） |
-| [docs/v0.3.0-tasks.md](docs/v0.3.0-tasks.md) | 当前任务：v0.3.0 启动优化与多维统计的范围、决策与实施记录 |
-| [docs/EXPERIENCE.md](docs/EXPERIENCE.md) | 交接文档：环境、踩过的坑、省 token 协作约定（新会话必读） |
-| [docs/archive/](docs/archive/) | 历史归档（v0.1.0 技术方案与任务、v0.1.2 任务与实施记录），非必要不读 |
+| [plan.md](plan.md) | 产品动机与既有需求；版本状态已过期，改前需用户同意 |
+| [docs/PROJECT-BASELINE.md](docs/PROJECT-BASELINE.md) | 当前功能、数据链路、缺口与可核实指标 |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | 当前状态、风险与后续演进顺序（新会话先读） |
+| [docs/EXPERIENCE.md](docs/EXPERIENCE.md) | 技术约定、踩坑与验证命令 |
+| [docs/archive/](docs/archive/) | 历史版本、PRD 与未完成诉求归档 |
 
-## 技术栈（已确定）
+## 技术栈
 
 应用名「节流记账」，Kotlin + Jetpack Compose（原生 Android），Room 本地存储，Material 3 主题。
-
-## 开发与验收流程
-
-1. 在本机编码
-2. 在 Android 模拟器（AVD `Medium_Phone_API_36.1`）安装最新版并保留演示数据，用户直接点开查看；必须截图时再截相关区域
-3. 导出 APK 供用户在真机安装检验
-4. 用户确认后提交 git（一次提交只做一件事）
 
 ## 本机环境（已具备）
 
@@ -44,10 +38,6 @@ JDK 21（Zulu）、Android SDK（`android-36`、build-tools 36.1.0、platform-to
 
 界面细节完善：预算阈值改成 25% 单档（橙字 + 黄条 + 超支 ⚠️）、账目列表按日期分组并加分类图标与细横线分隔、金额等宽右对齐、顶部月份改成胶囊 + 上下月箭头。周预算、规划栏、删除撤销仍未排期。
 
-## v0.3.0 范围（当前，等真机确认）
+## v0.3.1 范围（当前）
 
 冷启动取消固定开屏动画并直接显示主页；新增标签管理与账单多选标签；新增独立月 / 年统计报表，支持金额、分类、收支类型筛选、趋势图、全量分类 / 标签环形图和逐日明细。
-
-## 交付 APK
-
-debug 签名 APK：`app/build/outputs/apk/debug/app-debug.apk`（versionName `0.3.0`）。真机安装时需允许「安装未知来源应用」，也可以执行 `adb install -r <apk 路径>`。
