@@ -7,17 +7,19 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
+import cn.prologuez.simpleaccounting.data.repository.EntryDraft
+import cn.prologuez.simpleaccounting.data.repository.EntryFormSaver
 import cn.prologuez.simpleaccounting.data.repository.TagRepository
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.Money
 import cn.prologuez.simpleaccounting.domain.tagOptions
 import java.time.LocalDate
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -32,6 +34,7 @@ class EntryFormViewModel(
     private val entryRepository: EntryRepository,
     private val categoryCatalog: CategoryCatalog,
     private val tagRepository: TagRepository,
+    private val entryFormSaver: EntryFormSaver,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
@@ -39,8 +42,8 @@ class EntryFormViewModel(
     val state: StateFlow<EntryFormUiState> = _state.asStateFlow()
 
     /** 「保存完成了」一次性事件：界面收到就关表单，消费掉不再重复。 */
-    private val _finished = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val finished: SharedFlow<Unit> = _finished.asSharedFlow()
+    private val _finished = Channel<Unit>(Channel.CONFLATED)
+    val finished = _finished.receiveAsFlow()
 
     private var entryId: Long? = null
 
@@ -94,6 +97,7 @@ class EntryFormViewModel(
                 type = type,
                 amountInput = Money.formatCentsForInput(entry.amountCents),
                 note = entry.note,
+                isOneTimeExpense = type == EntryType.EXPENSE && entry.isOneTimeExpense,
                 date = LocalDate.ofEpochDay(entry.occurredOn),
                 categories = categoryCatalog.optionsFor(type, entry.categoryId),
                 selectedCategoryId = entry.categoryId,
@@ -111,6 +115,7 @@ class EntryFormViewModel(
             _state.update {
                 it.copy(
                     type = type,
+                    isOneTimeExpense = type == EntryType.EXPENSE && it.isOneTimeExpense,
                     categories = categoryCatalog.optionsFor(type),
                     selectedCategoryId = categoryCatalog.defaultCategoryId(type),
                     categoryError = null,
@@ -184,6 +189,10 @@ class EntryFormViewModel(
         _state.update { it.copy(note = note) }
     }
 
+    fun onOneTimeExpenseChange(marked: Boolean) {
+        _state.update { it.copy(isOneTimeExpense = it.type == EntryType.EXPENSE && marked) }
+    }
+
     fun onDateChange(date: LocalDate) {
         _state.update { it.copy(date = date) }
     }
@@ -249,40 +258,38 @@ class EntryFormViewModel(
 
     fun onSave() {
         val current = _state.value
+        if (!current.canSave) return
         val amountCents = current.amountCents ?: return
         val categoryId = current.selectedCategoryId ?: return
-        val selectedTagIds = current.selectedTagIds
-        val savedEntryId = entryId
+        val draft = EntryDraft(
+            entryId = entryId,
+            type = current.type,
+            amountCents = amountCents,
+            categoryId = categoryId,
+            date = current.date,
+            note = current.note.trim(),
+            isOneTimeExpense = current.isOneTimeExpense,
+            tagIds = current.selectedTagIds,
+        )
+        _state.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            runCatching {
-                val resultId = if (savedEntryId == null) {
-                    entryRepository.add(
-                        type = current.type,
-                        amountCents = amountCents,
-                        categoryId = categoryId,
-                        occurredOn = current.date,
-                        note = current.note.trim(),
-                    )
-                } else {
-                    entryRepository.update(
-                        entryId = savedEntryId,
-                        type = current.type,
-                        amountCents = amountCents,
-                        categoryId = categoryId,
-                        occurredOn = current.date,
-                        note = current.note.trim(),
-                    )
-                    savedEntryId
-                }
-                tagRepository.replaceEntryTags(resultId, selectedTagIds)
-            }.onSuccess {
-                // 记住这次的分类，下次记同一类型时默认选中
-                categoryCatalog.rememberSelection(current.type, categoryId)
-                // 完成是一次性事件：界面消费一次就关表单，不留在 state 里
-                _finished.tryEmit(Unit)
-            }.onFailure { error ->
-                _state.update { it.copy(errorMessage = error.message ?: "保存失败") }
+            try {
+                entryFormSaver.save(draft)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _state.update { it.copy(isSaving = false, errorMessage = "保存失败，请重试") }
+                return@launch
             }
+            // 分类偏好在账目提交后写入，偏好失败不会要求用户重存账目。
+            try {
+                categoryCatalog.rememberSelection(draft.type, draft.categoryId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // 下次记账时继续使用可读的分类偏好。
+            }
+            _finished.trySend(Unit)
         }
     }
 
@@ -291,12 +298,14 @@ class EntryFormViewModel(
             entryRepository: EntryRepository,
             categoryCatalog: CategoryCatalog,
             tagRepository: TagRepository,
+            entryFormSaver: EntryFormSaver,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EntryFormViewModel(
                     entryRepository = entryRepository,
                     categoryCatalog = categoryCatalog,
                     tagRepository = tagRepository,
+                    entryFormSaver = entryFormSaver,
                 )
             }
         }

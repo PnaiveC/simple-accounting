@@ -90,6 +90,8 @@ data class EntryFormUiState(
     val categoryError: String? = null,
     val tagError: String? = null,
     val errorMessage: String? = null,
+    val isOneTimeExpense: Boolean = false,
+    val isSaving: Boolean = false,
 ) {
     /** 输入换算成的分数；空或非法时为 null。 */
     val amountCents: Long? get() = Money.parseYuanToCents(amountInput)
@@ -107,7 +109,8 @@ data class EntryFormUiState(
         else -> "金额要大于 0，且最多两位小数"
     }
 
-    val canSave: Boolean get() = !isLoading && amountCents != null && selectedCategoryId != null
+    val canSave: Boolean
+        get() = !isLoading && !isSaving && amountCents != null && selectedCategoryId != null
 }
 
 private val ENTRY_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")

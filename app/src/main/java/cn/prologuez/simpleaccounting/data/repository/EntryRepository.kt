@@ -41,6 +41,7 @@ interface EntryRepository {
         categoryId: Long,
         occurredOn: LocalDate,
         note: String = "",
+        isOneTimeExpense: Boolean = false,
     ): Long
 
     /** 修改已有账目（金额 / 分类 / 描述 / 日期 / 收支类型）。 */
@@ -51,6 +52,7 @@ interface EntryRepository {
         categoryId: Long,
         occurredOn: LocalDate,
         note: String,
+        isOneTimeExpense: Boolean? = null,
     )
 
     suspend fun delete(entryId: Long)
@@ -84,6 +86,7 @@ class RoomEntryRepository(
         categoryId: Long,
         occurredOn: LocalDate,
         note: String,
+        isOneTimeExpense: Boolean,
     ): Long {
         require(amountCents > 0L) { "金额必须大于 0：$amountCents" }
         val timestamp = now()
@@ -96,6 +99,7 @@ class RoomEntryRepository(
                 occurredOn = occurredOn.toEpochDay(),
                 createdAt = timestamp,
                 updatedAt = timestamp,
+                isOneTimeExpense = type == EntryType.EXPENSE && isOneTimeExpense,
             ),
         )
     }
@@ -107,6 +111,7 @@ class RoomEntryRepository(
         categoryId: Long,
         occurredOn: LocalDate,
         note: String,
+        isOneTimeExpense: Boolean?,
     ) {
         require(amountCents > 0L) { "金额必须大于 0：$amountCents" }
         val existing = requireNotNull(entryDao.getById(entryId)) { "账目不存在：$entryId" }
@@ -118,6 +123,8 @@ class RoomEntryRepository(
                 note = note,
                 occurredOn = occurredOn.toEpochDay(),
                 updatedAt = now(),
+                isOneTimeExpense = type == EntryType.EXPENSE &&
+                    (isOneTimeExpense ?: existing.isOneTimeExpense),
             ),
         )
     }

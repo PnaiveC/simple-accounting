@@ -1,6 +1,7 @@
 package cn.prologuez.simpleaccounting.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -25,4 +26,5 @@ data class EntryEntity(
     val occurredOn: Long,
     val createdAt: Long,
     val updatedAt: Long,
+    @ColumnInfo(defaultValue = "0") val isOneTimeExpense: Boolean = false,
 )

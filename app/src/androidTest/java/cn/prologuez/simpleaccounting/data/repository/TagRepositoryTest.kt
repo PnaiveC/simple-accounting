@@ -1,14 +1,17 @@
 package cn.prologuez.simpleaccounting.data.repository
 
 import androidx.room.Room
+import android.database.sqlite.SQLiteConstraintException
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
+import cn.prologuez.simpleaccounting.domain.EntryType
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -100,5 +103,40 @@ class TagRepositoryTest {
         entries.delete(entryId)
 
         assertTrue(tags.tagIdsForEntry(entryId).isEmpty())
+    }
+
+    @Test
+    fun `标签关联失败时回滚新增与修改，重试只保存一条账目`() = runBlocking {
+        val saver = RoomEntryFormSaver(database, entries, tags)
+        val draft = EntryDraft(
+            entryId = null,
+            type = EntryType.EXPENSE,
+            amountCents = 10_000L,
+            categoryId = categories.categoriesOf(EntryType.EXPENSE).first().id,
+            date = LocalDate.of(2026, 10, 30),
+            note = "游戏",
+            isOneTimeExpense = true,
+            tagIds = setOf(Long.MAX_VALUE),
+        )
+        val create = runCatching { saver.save(draft) }
+        assertTrue(create.exceptionOrNull() is SQLiteConstraintException)
+        assertTrue(entries.getAll().isEmpty())
+
+        val tagId = tags.add("娱乐")
+        saver.save(draft.copy(tagIds = setOf(tagId)))
+        val saved = entries.getAll().single()
+        assertTrue(saved.isOneTimeExpense)
+
+        val edit = draft.copy(entryId = saved.id, amountCents = 200L, isOneTimeExpense = false)
+        val update = runCatching { saver.save(edit) }
+        assertTrue(update.exceptionOrNull() is SQLiteConstraintException)
+        assertEquals(saved, entries.getAll().single())
+        assertEquals(setOf(tagId), tags.tagIdsForEntry(saved.id))
+
+        saver.save(edit.copy(tagIds = setOf(tagId)))
+        val updated = entries.getAll().single()
+        assertEquals(saved.id, updated.id)
+        assertEquals(200L, updated.amountCents)
+        assertFalse(updated.isOneTimeExpense)
     }
 }

@@ -40,12 +40,13 @@ class BudgetTest {
 
     @Test
     fun `剩余百分比四舍五入取整，超支时为负`() {
-        assertEquals(41, budgetRemainingPercent(totalCents = 300_000L, spentCents = 177_000L))
-        assertEquals(100, budgetRemainingPercent(totalCents = 300_000L, spentCents = 0L))
-        assertEquals(0, budgetRemainingPercent(totalCents = 300_000L, spentCents = 300_000L))
-        assertEquals(-20, budgetRemainingPercent(totalCents = 300_000L, spentCents = 360_000L))
+        assertEquals(41L, budgetRemainingPercent(totalCents = 300_000L, spentCents = 177_000L))
+        assertEquals(100L, budgetRemainingPercent(totalCents = 300_000L, spentCents = 0L))
+        assertEquals(0L, budgetRemainingPercent(totalCents = 300_000L, spentCents = 300_000L))
+        assertEquals(-20L, budgetRemainingPercent(totalCents = 300_000L, spentCents = 360_000L))
         // 1/3 -> 33.33% 四舍五入成 33%
-        assertEquals(33, budgetRemainingPercent(totalCents = 3L, spentCents = 2L))
+        assertEquals(33L, budgetRemainingPercent(totalCents = 3L, spentCents = 2L))
+        assertEquals(-9_999_999_999_800L, budgetRemainingPercent(1L, Money.MAX_CENTS))
     }
 
     @Test

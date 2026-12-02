@@ -29,15 +29,16 @@ class HomeViewModel(
     private val entryRepository: EntryRepository,
     private val categoryCatalog: CategoryCatalog,
     private val budgetRepository: BudgetRepository,
-    today: () -> LocalDate = LocalDate::now,
+    private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
-    /** 当前查看的月份，由界面顶部的月份选择器切换。 */
-    private val currentMonth = MutableStateFlow(YearMonth.from(today()))
+    private data class MonthSelection(val month: YearMonth, val date: LocalDate)
+
+    private val selection = MutableStateFlow(today().let { MonthSelection(YearMonth.from(it), it) })
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val uiState: StateFlow<HomeUiState> = currentMonth
-        .flatMapLatest { month ->
+    val uiState: StateFlow<HomeUiState> = selection
+        .flatMapLatest { (month, date) ->
             val previousMonth = month.minusMonths(1)
             combine(
                 entryRepository.observeMonth(month),
@@ -48,7 +49,7 @@ class HomeViewModel(
             ) { entries, categories, budgetCents, previousBudgetCents, previousEntries ->
                 buildMonthOverview(
                     month = month,
-                    today = today(),
+                    today = date,
                     entries = entries.toRecords(),
                     previousMonthEntries = previousEntries.toRecords(),
                     categoryNames = categories.associate { it.id to it.name },
@@ -62,7 +63,7 @@ class HomeViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = HomeUiState.loading(YearMonth.from(today())),
+            initialValue = HomeUiState.loading(selection.value.month),
         )
 
     /** 长按多选后的批量删除；左滑单条删除也走这里。 */
@@ -73,7 +74,19 @@ class HomeViewModel(
 
     /** 切换月份（T6）。列表与合计由上面的 Flow 自动跟着变。 */
     fun showMonth(month: YearMonth) {
-        currentMonth.value = month
+        selection.value = MonthSelection(month, today())
+    }
+
+    fun refreshDate() {
+        val selected = selection.value
+        val date = today()
+        if (selected.date == date) return
+        val month = if (selected.month == YearMonth.from(selected.date)) {
+            YearMonth.from(date)
+        } else {
+            selected.month
+        }
+        selection.value = MonthSelection(month, date)
     }
 
     /**
@@ -82,19 +95,19 @@ class HomeViewModel(
      */
     fun setBudget(amountCents: Long) {
         if (amountCents <= 0L) return
-        val month = currentMonth.value
+        val month = selection.value.month
         viewModelScope.launch { budgetRepository.set(month, amountCents) }
     }
 
     /** 清除当前查看月份的预算，回到「未设置」。 */
     fun clearBudget() {
-        val month = currentMonth.value
+        val month = selection.value.month
         viewModelScope.launch { budgetRepository.clear(month) }
     }
 
     /** 「沿用上月预算」：把上月金额原样复制到当前月份；上月没设过就不动。 */
     fun usePreviousMonthBudget() {
-        val month = currentMonth.value
+        val month = selection.value.month
         viewModelScope.launch {
             val previous = budgetRepository.amount(month.minusMonths(1))
             if (previous > 0L) budgetRepository.set(month, previous)

@@ -1,6 +1,8 @@
 package cn.prologuez.simpleaccounting.ui
 
-import cn.prologuez.simpleaccounting.domain.buildSpendingInsight
+import cn.prologuez.simpleaccounting.domain.InsightScope
+import cn.prologuez.simpleaccounting.domain.SpendingInsight
+import cn.prologuez.simpleaccounting.domain.SpendingPeriod
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
@@ -47,44 +49,47 @@ class HomeUiStateTest {
 
     @Test
     fun `觉察摘要一行说清环比与日均`() {
-        val insight = buildSpendingInsight(
-            month = month,
-            today = today,
-            monthExpenseCents = 12_345L,
-            previousMonthExpenseCents = 11_000L,
-        )
-
-        assertEquals("较上月 +12% · 日均 −11.22", insight.summaryText())
-        assertEquals("较上月 +12%", insight.monthOverMonthText())
-        assertEquals("日均 −11.22", insight.dailyAverageText())
+        val insight = sampleInsight()
+        assertEquals("较上月同期多花 ¥13.45", insight.monthOverMonthText())
+        assertEquals("日均支出 ¥11.22", insight.dailyAverageText())
         assertEquals("按已过 11 天", insight.daysScopeText())
     }
 
     @Test
     fun `上月无数据时摘要不显示百分比`() {
-        val insight = buildSpendingInsight(
-            month = month,
-            today = today,
-            monthExpenseCents = 12_345L,
-            previousMonthExpenseCents = null,
+        val base = sampleInsight()
+        val insight = base.copy(
+            previousPeriod = base.previousPeriod.copy(hasEntries = false, expenseCents = 0L),
         )
 
-        assertEquals("上月无数据 · 日均 −11.22", insight.summaryText())
+        assertEquals("较上月同期多花 ¥123.45", insight.monthOverMonthText())
     }
 
     @Test
     fun `历史月份的日均口径写明整月`() {
-        val insight = buildSpendingInsight(
-            month = YearMonth.of(2026, 8),
-            today = today,
-            monthExpenseCents = 30_000L,
-            previousMonthExpenseCents = 20_000L,
+        val insight = sampleInsight().copy(
+            daysInScope = 31, dailyAverageCents = 968L, scope = InsightScope.FULL_MONTH,
         )
 
         assertEquals("按整月 31 天", insight.daysScopeText())
-        assertEquals("日均 −9.68", insight.dailyAverageText())
-        assertEquals("较上月 +50%", insight.monthOverMonthText())
+        assertEquals("日均支出 ¥9.68", insight.dailyAverageText())
+        assertEquals("较前月多花 ¥13.45", insight.monthOverMonthText())
     }
+
+    @Test
+    fun `预算余额用完和超支均有各自文案`() {
+        assertEquals("预算还剩 ¥120.00", budgetStatusText(12_000L))
+        assertEquals("预算已用完", budgetStatusText(0L))
+        assertEquals("已超支 ¥0.01", budgetStatusText(-1L))
+    }
+
+    private fun sampleInsight() = SpendingInsight(
+        period = SpendingPeriod(month.atDay(1), today, true, 12_345L, 0, 0),
+        previousPeriod = SpendingPeriod(
+            month.minusMonths(1).atDay(1), month.minusMonths(1).atDay(11), true, 11_000L, 0, 0,
+        ),
+        dailyAverageCents = 1_122L, daysInScope = 11, scope = InsightScope.ELAPSED_DAYS,
+    )
 
     @Test
     fun `环比下降与零变化都带符号显示`() {

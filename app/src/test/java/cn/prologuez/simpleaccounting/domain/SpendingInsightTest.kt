@@ -6,78 +6,86 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * B2/B5：觉察视图的口径——本月 vs 上月、日均支出。
- */
 class SpendingInsightTest {
-
-    private val today = LocalDate.of(2026, 9, 11)
-    private val september = YearMonth.of(2026, 9)
-
     @Test
-    fun `当月按已过天数含今天算，历史月份按整月天数算`() {
-        assertEquals(11, insightDaysInScope(september, today))
-        assertEquals(31, insightDaysInScope(YearMonth.of(2026, 8), today))
-        assertEquals(31, insightDaysInScope(YearMonth.of(2026, 7), today))
-        // 2 月按整月天数算，不按 30 天糊过去
-        assertEquals(28, insightDaysInScope(YearMonth.of(2026, 2), today))
+    fun `日均支出四舍五入到分`() {
+        assertEquals(1_122L, dailyAverageCents(12_345L, 11))
+        assertEquals(0L, dailyAverageCents(0L, 11))
+        assertEquals(0L, dailyAverageCents(1_000L, 0))
     }
 
     @Test
-    fun `日均支出按天数四舍五入到分`() {
-        assertEquals(1_122L, dailyAverageCents(expenseCents = 12_345L, days = 11))
-        assertEquals(0L, dailyAverageCents(expenseCents = 0L, days = 11))
-        // 分母为 0 时不炸，返回 0（理论上看不到，兜底而已）
-        assertEquals(0L, dailyAverageCents(expenseCents = 1_000L, days = 0))
+    fun `短月按双方共有天数比较日均仍截至当天`() {
+        for ((year, endDay) in listOf(2026 to 28, 2028 to 29)) {
+            val today = LocalDate.of(year, 3, 31)
+            val month = YearMonth.from(today)
+            val insight = buildSpendingInsight(
+                month, today,
+                listOf(expense(month.atDay(endDay), 3_100L), expense(today, 3_100L)),
+                listOf(expense(month.minusMonths(1).atDay(endDay), 1_500L)),
+            )
+            assertEquals(month.atDay(endDay), insight.period.end)
+            assertEquals(month.minusMonths(1).atDay(endDay), insight.previousPeriod.end)
+            assertEquals(3_100L, insight.period.expenseCents)
+            assertEquals(1_500L, insight.previousPeriod.expenseCents)
+            assertEquals(200L, insight.dailyAverageCents)
+            assertEquals(31, insight.daysInScope)
+        }
     }
 
     @Test
-    fun `环比率按上月支出算，涨跌都带方向`() {
-        val up = insight(monthExpense = 12_000L, previousExpense = 10_000L)
-        val down = insight(monthExpense = 9_000L, previousExpense = 10_000L)
-        val flat = insight(monthExpense = 10_000L, previousExpense = 10_000L)
-
-        assertEquals(20, up.monthOverMonthPercent)
-        assertEquals(-10, down.monthOverMonthPercent)
-        assertEquals(0, flat.monthOverMonthPercent)
-    }
-
-    @Test
-    fun `上月没有账目时不给百分比，避免无穷大`() {
-        assertNull(insight(monthExpense = 12_000L, previousExpense = null).monthOverMonthPercent)
-        // 上月只有收入（支出 0）同样按「上月无数据」处理
-        assertNull(insight(monthExpense = 12_000L, previousExpense = 0L).monthOverMonthPercent)
-    }
-
-    @Test
-    fun `构建觉察数据时口径与天数一起落定`() {
-        val current = buildSpendingInsight(
-            month = september,
-            today = today,
-            monthExpenseCents = 12_345L,
-            previousMonthExpenseCents = 10_000L,
+    fun `历史月跨年比较双方整月`() {
+        val month = YearMonth.of(2026, 1)
+        val insight = buildSpendingInsight(
+            month, LocalDate.of(2026, 3, 1),
+            listOf(expense(month.atEndOfMonth(), 31_000L)),
+            listOf(expense(LocalDate.of(2025, 12, 31), 40_000L)),
         )
-        assertEquals(InsightScope.ELAPSED_DAYS, current.scope)
-        assertEquals(11, current.daysInScope)
-        assertEquals(1_122L, current.dailyAverageCents)
-        assertEquals(10_000L, current.previousMonthExpenseCents)
-
-        val history = buildSpendingInsight(
-            month = YearMonth.of(2026, 8),
-            today = today,
-            monthExpenseCents = 31_000L,
-            previousMonthExpenseCents = null,
-        )
-        assertEquals(InsightScope.FULL_MONTH, history.scope)
-        assertEquals(31, history.daysInScope)
-        assertEquals(1_000L, history.dailyAverageCents)
-        assertNull(history.previousMonthExpenseCents)
+        assertEquals(InsightScope.FULL_MONTH, insight.scope)
+        assertEquals(LocalDate.of(2025, 12, 1), insight.previousPeriod.start)
+        assertEquals(LocalDate.of(2025, 12, 31), insight.previousPeriod.end)
+        assertEquals(1_000L, insight.dailyAverageCents)
+        assertEquals(-23L, insight.allExpenses.percentChange)
     }
 
-    private fun insight(monthExpense: Long, previousExpense: Long?) = buildSpendingInsight(
-        month = september,
-        today = today,
-        monthExpenseCents = monthExpense,
-        previousMonthExpenseCents = previousExpense,
+    @Test
+    fun `两边排除各自一次性支出，工资本身不计入支出`() {
+        val today = LocalDate.of(2026, 12, 10)
+        val month = YearMonth.from(today)
+        val previous = month.minusMonths(1).atDay(10)
+        val insight = buildSpendingInsight(
+            month, today,
+            listOf(
+                expense(today, 60_000L), expense(today, 32_000L, marked = true),
+                expense(today, 800_000L).copy(type = EntryType.INCOME),
+            ),
+            listOf(expense(previous, 60_000L), expense(previous, 5_000L, marked = true)),
+        )
+        assertEquals(92_000L, insight.period.expenseCents)
+        assertEquals(27_000L, insight.allExpenses.differenceCents)
+        assertEquals(42L, insight.allExpenses.percentChange)
+        assertEquals(1, insight.period.oneTimeExpenseCount)
+        assertEquals(5_000L, insight.previousPeriod.oneTimeExpenseCents)
+        assertEquals(SpendingComparison(60_000L, 60_000L), insight.withoutOneTimeExpenses)
+        assertEquals(9_200L, insight.dailyAverageCents)
+    }
+
+    @Test
+    fun `排除后前月为零时仍有差额但无变化率`() {
+        val today = LocalDate.of(2026, 9, 11)
+        val month = YearMonth.from(today)
+        val previous = month.minusMonths(1).atDay(1)
+        val insight = buildSpendingInsight(
+            month, today, listOf(expense(today, 2_000L)), listOf(expense(previous, 100L, marked = true)),
+        )
+        val adjusted = requireNotNull(insight.withoutOneTimeExpenses)
+        assertEquals(2_000L, adjusted.differenceCents)
+        assertNull(adjusted.percentChange)
+        assertNull(buildSpendingInsight(month, today, emptyList(), emptyList()).withoutOneTimeExpenses)
+    }
+
+    private fun expense(date: LocalDate, cents: Long, marked: Boolean = false) = EntryRecord(
+        id = 1L, type = EntryType.EXPENSE, amountCents = cents, categoryId = 1L, note = "",
+        date = date, createdAtMillis = 0L, updatedAtMillis = 0L, isOneTimeExpense = marked,
     )
 }

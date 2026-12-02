@@ -20,6 +20,7 @@ fun EntryEntity.toRecord(): EntryRecord = EntryRecord(
     date = LocalDate.ofEpochDay(occurredOn),
     createdAtMillis = createdAt,
     updatedAtMillis = updatedAt,
+    isOneTimeExpense = isOneTimeExpense,
 )
 
 fun List<EntryEntity>.toRecords(): List<EntryRecord> = map { it.toRecord() }

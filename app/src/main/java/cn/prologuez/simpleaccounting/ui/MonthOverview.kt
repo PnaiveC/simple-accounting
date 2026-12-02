@@ -11,8 +11,7 @@ import java.time.YearMonth
 /**
  * 月度总览：把一个月的账目、分类名与本月 / 上月预算组装成一屏界面状态。
  *
- * 这里是「某个月 → [HomeUiState]」的唯一入口：合计只算一次，列表排序、分类名兜底、
- * 觉察口径（当月按已过天数 / 历史月按整月 / 上月无数据不编造百分比）都在这里定。
+ * 月度列表和预算使用整月合计，觉察使用自己的取数区间。
  * Flow 只负责喂数据，界面只负责渲染。
  */
 fun buildMonthOverview(
@@ -47,16 +46,11 @@ fun buildMonthOverview(
         insight = buildSpendingInsight(
             month = month,
             today = today,
-            monthExpenseCents = totals.expenseCents,
-            // 上月一条账目都没有时不编造百分比，交给界面显示「上月无数据」
-            previousMonthExpenseCents = previousMonthEntries
-                .takeIf { it.isNotEmpty() }
-                ?.toMonthTotals()
-                ?.expenseCents,
+            entries = entries,
+            previousEntries = previousMonthEntries,
         ),
     )
 }
 
-/** 账目记录 → 月度合计。一次算好，列表与觉察共用同一份结果。 */
 private fun List<EntryRecord>.toMonthTotals(): MonthTotals =
     calculateMonthTotals(map { MoneyFlow(type = it.type, amountCents = it.amountCents) })

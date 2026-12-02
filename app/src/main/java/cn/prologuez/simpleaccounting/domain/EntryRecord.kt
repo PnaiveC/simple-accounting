@@ -17,4 +17,5 @@ data class EntryRecord(
     val date: LocalDate,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    val isOneTimeExpense: Boolean = false,
 )

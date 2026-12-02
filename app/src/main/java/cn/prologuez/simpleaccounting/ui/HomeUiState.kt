@@ -8,7 +8,6 @@ import cn.prologuez.simpleaccounting.domain.SpendingInsight
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import kotlin.math.abs
 
 /** 列表里的一行账目。 */
 data class EntryRow(
@@ -69,20 +68,18 @@ fun MonthTotals.incomeText(): String = "+${Money.formatCents(incomeCents)}"
 
 fun MonthTotals.expenseText(): String = "−${Money.formatCents(expenseCents)}"
 
-/**
- * 觉察摘要（合计区下方一行）：如「较上月 +12% · 日均 −4.11」。
- *
- * 单行、次要文字样式，点击才展开明细，避免顶部又变吵。
- */
-fun SpendingInsight.summaryText(): String = "${monthOverMonthText()} · ${dailyAverageText()}"
-
 fun SpendingInsight.monthOverMonthText(): String {
-    val percent = monthOverMonthPercent ?: return "上月无数据"
-    return "较上月 ${signedPercentText(percent)}"
+    val comparison = if (scope == InsightScope.ELAPSED_DAYS) "较上月同期" else "较前月"
+    val difference = allExpenses.differenceCents
+    return when {
+        difference > 0L -> "${comparison}多花 ¥${Money.formatCents(difference)}"
+        difference < 0L -> "${comparison}少花 ¥${Money.formatCents(-difference)}"
+        !previousPeriod.hasEntries && !period.hasEntries -> "同期无账目"
+        else -> "${comparison}持平"
+    }
 }
 
-/** 日均按支出方向显示负号，与列表里的支出口径一致。 */
-fun SpendingInsight.dailyAverageText(): String = "日均 −${Money.formatCents(dailyAverageCents)}"
+fun SpendingInsight.dailyAverageText(): String = "日均支出 ¥${Money.formatCents(dailyAverageCents)}"
 
 fun SpendingInsight.daysScopeText(): String = when (scope) {
     InsightScope.ELAPSED_DAYS -> "按已过 $daysInScope 天"
@@ -90,10 +87,16 @@ fun SpendingInsight.daysScopeText(): String = when (scope) {
 }
 
 /** 环比百分比带符号显示：+12% / −8% / 0%。 */
-fun signedPercentText(percent: Int): String = when {
+fun signedPercentText(percent: Long): String = when {
     percent > 0 -> "+$percent%"
-    percent < 0 -> "−${abs(percent)}%"
+    percent < 0 -> "−${-percent}%"
     else -> "0%"
+}
+
+fun budgetStatusText(remainingCents: Long): String = when {
+    remainingCents < 0L -> "已超支 ¥${Money.formatCents(-remainingCents)}"
+    remainingCents == 0L -> "预算已用完"
+    else -> "预算还剩 ¥${Money.formatCents(remainingCents)}"
 }
 
 /**

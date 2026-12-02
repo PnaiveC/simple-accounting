@@ -3,67 +3,97 @@ package cn.prologuez.simpleaccounting.domain
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** 日均支出的计算口径。 */
-enum class InsightScope {
-    /** 当月：按已过天数（含今天）算 */
-    ELAPSED_DAYS,
+enum class InsightScope { ELAPSED_DAYS, FULL_MONTH }
 
-    /** 历史（或未来）月份：按整月天数算 */
-    FULL_MONTH,
+data class SpendingPeriod(
+    val start: LocalDate,
+    val end: LocalDate,
+    val hasEntries: Boolean,
+    val expenseCents: Long,
+    val oneTimeExpenseCents: Long,
+    val oneTimeExpenseCount: Int,
+)
+
+data class SpendingComparison(val expenseCents: Long, val previousExpenseCents: Long) {
+    val differenceCents: Long get() = expenseCents - previousExpenseCents
+
+    val percentChange: Long?
+        get() = if (previousExpenseCents > 0) {
+            roundedDivide(differenceCents * 100L, previousExpenseCents)
+        } else {
+            null
+        }
 }
 
-/**
- * 觉察视图的数据：本月支出 vs 上月、日均支出。
- *
- * [previousMonthExpenseCents] 为 null 表示上月没有可对比的支出，界面显示「上月无数据」，
- * 不显示无穷大的百分比。所有金额单位都是「分」。
- */
 data class SpendingInsight(
-    val monthExpenseCents: Long,
-    val previousMonthExpenseCents: Long?,
+    val period: SpendingPeriod,
+    val previousPeriod: SpendingPeriod,
     val dailyAverageCents: Long,
     val daysInScope: Int,
     val scope: InsightScope,
 ) {
-    /** 环比变化百分比（四舍五入取整）；上月无数据时为 null。 */
-    val monthOverMonthPercent: Int?
-        get() = previousMonthExpenseCents?.let { previous ->
-            if (previous <= 0L) {
-                null
-            } else {
-                roundedDivide((monthExpenseCents - previous) * 100L, previous).toInt()
-            }
+    val allExpenses get() = SpendingComparison(period.expenseCents, previousPeriod.expenseCents)
+
+    val withoutOneTimeExpenses: SpendingComparison?
+        get() = if (period.oneTimeExpenseCount == 0 && previousPeriod.oneTimeExpenseCount == 0) {
+            null
+        } else {
+            SpendingComparison(
+                period.expenseCents - period.oneTimeExpenseCents,
+                previousPeriod.expenseCents - previousPeriod.oneTimeExpenseCents,
+            )
         }
 }
 
-/**
- * 日均口径的天数：当月按已过天数（含今天）算，其它月份按整月天数算。
- */
 fun insightDaysInScope(month: YearMonth, today: LocalDate): Int =
     if (month == YearMonth.from(today)) today.dayOfMonth else month.lengthOfMonth()
 
-/** 日均支出（单位：分），四舍五入到分。 */
 fun dailyAverageCents(expenseCents: Long, days: Int): Long =
     if (days <= 0) 0L else roundedDivide(expenseCents, days.toLong())
 
-/**
- * 组装觉察视图数据。
- *
- * [previousMonthExpenseCents] 传 null（上月一条账目都没有）或 0（上月只有收入）
- * 都视为「上月无数据」。
- */
 fun buildSpendingInsight(
     month: YearMonth,
     today: LocalDate,
-    monthExpenseCents: Long,
-    previousMonthExpenseCents: Long?,
+    entries: List<EntryRecord>,
+    previousEntries: List<EntryRecord>,
 ): SpendingInsight {
+    val previousMonth = month.minusMonths(1)
+    val isCurrentMonth = month == YearMonth.from(today)
     val days = insightDaysInScope(month, today)
+    val comparableDays = minOf(days, previousMonth.lengthOfMonth())
+    val endDay = if (isCurrentMonth) comparableDays else days
+    val previousEndDay = if (isCurrentMonth) comparableDays else previousMonth.lengthOfMonth()
+    val period = spendingPeriod(month, endDay, entries)
+    val expenseForDailyAverage = if (endDay == days) {
+        period.expenseCents
+    } else {
+        spendingPeriod(month, days, entries).expenseCents
+    }
     return SpendingInsight(
-        monthExpenseCents = monthExpenseCents,
-        previousMonthExpenseCents = previousMonthExpenseCents?.takeIf { it > 0L },
-        dailyAverageCents = dailyAverageCents(monthExpenseCents, days),
+        period = period,
+        previousPeriod = spendingPeriod(previousMonth, previousEndDay, previousEntries),
+        dailyAverageCents = dailyAverageCents(expenseForDailyAverage, days),
         daysInScope = days,
-        scope = if (month == YearMonth.from(today)) InsightScope.ELAPSED_DAYS else InsightScope.FULL_MONTH,
+        scope = if (isCurrentMonth) InsightScope.ELAPSED_DAYS else InsightScope.FULL_MONTH,
+    )
+}
+
+private fun spendingPeriod(
+    month: YearMonth,
+    endDay: Int,
+    entries: List<EntryRecord>,
+): SpendingPeriod {
+    val start = month.atDay(1)
+    val end = month.atDay(endDay)
+    val inPeriod = entries.filter { it.date in start..end }
+    val expenses = inPeriod.filter { it.type == EntryType.EXPENSE }
+    val oneTimeExpenses = expenses.filter { it.isOneTimeExpense }
+    return SpendingPeriod(
+        start = start,
+        end = end,
+        hasEntries = inPeriod.isNotEmpty(),
+        expenseCents = expenses.sumOf { it.amountCents },
+        oneTimeExpenseCents = oneTimeExpenses.sumOf { it.amountCents },
+        oneTimeExpenseCount = oneTimeExpenses.size,
     )
 }

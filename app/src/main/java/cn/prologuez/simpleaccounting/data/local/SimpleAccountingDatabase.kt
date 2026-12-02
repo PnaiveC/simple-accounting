@@ -25,7 +25,7 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
         TagEntity::class,
         EntryTagCrossRef::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class SimpleAccountingDatabase : RoomDatabase() {
@@ -87,13 +87,19 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `entries` ADD COLUMN `isOneTimeExpense` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): SimpleAccountingDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 SimpleAccountingDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

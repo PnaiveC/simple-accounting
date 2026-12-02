@@ -2,15 +2,15 @@
 
 一个本地优先的安卓记账工具，用于快速记录日常收支，并通过预算、月度对比和多维报表发现消费结构。
 
-当前版本：`0.3.1`（versionCode 5）。核心数据保存在设备本地，无需登录。
+当前版本为 `0.3.2`（versionCode 6）。核心数据保存在设备本地，无需登录。
 
-项目现状见 [PROJECT-BASELINE.md](docs/PROJECT-BASELINE.md)，交接说明见 [HANDOFF.md](docs/HANDOFF.md)，技术经验见 [EXPERIENCE.md](docs/EXPERIENCE.md)。
+当前交接见 [HANDOFF.md](docs/HANDOFF.md)，本轮规则与验收见 [安卓体验与稳定性](docs/ANDROID-STABILIZATION-DRAFT.md)，技术经验见 [EXPERIENCE.md](docs/EXPERIENCE.md)。
 
 ## 核心功能
 
 - 快速记一笔：自绘数字键盘，默认当天和上次使用的分类。
 - 账目管理：按月查看、点击编辑、左滑删除、长按多选批量删除。
-- 预算与觉察：设置当月预算，查看余量、超支状态、月度变化和日均支出。
+- 预算与觉察：设置月度预算，查看余额或超支金额。当前月对比上月同期，可同时查看排除一次性支出后的变化。
 - 分类与标签：按收支类型维护分类；账目支持多标签，删除采用归档。
 - 多维统计：月/年总览、趋势图、分类/标签环形图、逐日明细，以及金额、分类、收支类型筛选。
 - 数据设置：深色/浅色/跟随系统主题，全部账目导出为 CSV 并调用系统分享。
@@ -57,13 +57,13 @@ simple-accounting/
 │     ├─ test/                  # JVM 单元测试
 │     └─ androidTest/           # Room、迁移、Repository、DataStore、CSV 测试
 ├─ docs/
-│  ├─ PROJECT-BASELINE.md       # 当前事实底稿
+│  ├─ PROJECT-BASELINE.md       # 0.3.1 基线快照
+│  ├─ ANDROID-STABILIZATION-DRAFT.md  # 0.3.2 规则与验收
 │  ├─ HANDOFF.md                # 交接与演进说明
 │  ├─ EXPERIENCE.md             # 技术经验与验证命令
 │  ├─ adr/                      # 架构决策记录
 │  └─ archive/                  # 历史版本、PRD 与旧任务归档
 ├─ gradle/
 │  └─ libs.versions.toml        # 依赖版本目录
-├─ plan.md                      # 早期需求文档（版本状态已过期）
 └─ gradle.properties
 ```

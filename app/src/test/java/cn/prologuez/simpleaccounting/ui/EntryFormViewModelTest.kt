@@ -1,12 +1,14 @@
 package cn.prologuez.simpleaccounting.ui
 
 import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
+import cn.prologuez.simpleaccounting.data.repository.EntryFormSaver
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.testing.InMemoryLastUsedCategoryStore
 import cn.prologuez.simpleaccounting.testing.InMemoryLedger
 import cn.prologuez.simpleaccounting.testing.MainDispatcherRule
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -37,10 +39,11 @@ class EntryFormViewModelTest {
     private val ledger = InMemoryLedger(now = { nowMillis })
     private val catalog = CategoryCatalog(ledger.categories, InMemoryLastUsedCategoryStore())
 
-    private fun entryFormViewModel() = EntryFormViewModel(
+    private fun entryFormViewModel(saver: EntryFormSaver = ledger.entryFormSaver) = EntryFormViewModel(
         entryRepository = ledger.entries,
         categoryCatalog = catalog,
         tagRepository = ledger.tags,
+        entryFormSaver = saver,
         today = { today },
     )
 
@@ -62,7 +65,6 @@ class EntryFormViewModelTest {
     fun `保存后再次打开是干净的新表单，也不会再收到完成事件`() = runBlocking {
         val viewModel = opened(null)
         val finished = mutableListOf<Unit>()
-        // UNDISPATCHED：先同步订阅上，避免事件在订阅之前就发出去（SharedFlow 无 replay）
         val collector = launch(start = CoroutineStart.UNDISPATCHED) {
             viewModel.finished.collect { finished += it }
         }
@@ -82,6 +84,53 @@ class EntryFormViewModelTest {
         assertEquals("", reopened.amountInput)
         assertEquals("", reopened.note)
         collector.cancel()
+    }
+
+    @Test
+    fun `保存进行中拒绝重复点击且失败后可以重试`() = runBlocking {
+        val firstAttempt = CompletableDeferred<Unit>()
+        var calls = 0
+        val viewModel = entryFormViewModel(EntryFormSaver { draft ->
+            calls++
+            if (calls == 1) {
+                firstAttempt.await()
+                error("写入失败")
+            }
+            ledger.entryFormSaver.save(draft)
+        })
+        viewModel.open(null)
+        awaitState(viewModel) { !it.isLoading }
+        viewModel.onKey(KeypadKey.FIVE)
+        viewModel.onOneTimeExpenseChange(true)
+        viewModel.onSave()
+        viewModel.onSave()
+        assertTrue(viewModel.state.value.isSaving)
+        firstAttempt.complete(Unit)
+        val failure = awaitState(viewModel) { it.errorMessage != null }
+        assertEquals("5", failure.amountInput)
+        assertTrue(failure.isOneTimeExpense)
+        assertTrue(failure.canSave)
+        assertEquals(1, calls)
+
+        val finished = CompletableDeferred<Unit>()
+        val collector = launch { viewModel.finished.collect { finished.complete(Unit) } }
+        viewModel.onSave()
+        awaitUntil { finished.isCompleted }
+        assertTrue(ledger.entries.getAll().single().isOneTimeExpense)
+        assertEquals(2, calls)
+        collector.cancel()
+    }
+
+    @Test
+    fun `编辑回填一次性支出切为收入后清除标记`() = runBlocking {
+        val category = requireNotNull(catalog.defaultCategoryId(EntryType.EXPENSE))
+        val id = ledger.entries.add(EntryType.EXPENSE, 500L, category, today, isOneTimeExpense = true)
+        val viewModel = opened(id)
+        assertTrue(viewModel.state.value.isOneTimeExpense)
+        viewModel.onTypeChange(EntryType.INCOME)
+        assertFalse(awaitState(viewModel) { it.type == EntryType.INCOME }.isOneTimeExpense)
+        viewModel.onTypeChange(EntryType.EXPENSE)
+        assertFalse(awaitState(viewModel) { it.type == EntryType.EXPENSE }.isOneTimeExpense)
     }
 
     @Test

@@ -14,6 +14,7 @@ import cn.prologuez.simpleaccounting.data.repository.RoomBudgetRepository
 import cn.prologuez.simpleaccounting.data.repository.ThemeModeStore
 import cn.prologuez.simpleaccounting.data.repository.RoomCategoryRepository
 import cn.prologuez.simpleaccounting.data.repository.RoomEntryRepository
+import cn.prologuez.simpleaccounting.data.repository.RoomEntryFormSaver
 import cn.prologuez.simpleaccounting.data.repository.RoomTagRepository
 import cn.prologuez.simpleaccounting.data.repository.TagRepository
 
@@ -29,6 +30,8 @@ class AppContainer(context: Context) {
     val entryRepository: EntryRepository by lazy {
         RoomEntryRepository(database.entryDao())
     }
+
+    val entryFormSaver by lazy { RoomEntryFormSaver(database, entryRepository, tagRepository) }
 
     val categoryRepository: CategoryRepository by lazy {
         RoomCategoryRepository(database.categoryDao())

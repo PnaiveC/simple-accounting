@@ -34,9 +34,9 @@ fun budgetLevelOf(totalCents: Long, spentCents: Long): BudgetLevel {
  * 剩余百分比（四舍五入取整）。超支时为负数，
  * 例如预算 100 元已花 120 元返回 -20。
  */
-fun budgetRemainingPercent(totalCents: Long, spentCents: Long): Int {
+fun budgetRemainingPercent(totalCents: Long, spentCents: Long): Long {
     require(totalCents > 0L) { "预算必须大于 0 才能算百分比：$totalCents" }
-    return roundedDivide(budgetRemainingCents(totalCents, spentCents) * 100L, totalCents).toInt()
+    return roundedDivide(budgetRemainingCents(totalCents, spentCents) * 100L, totalCents)
 }
 
 /**

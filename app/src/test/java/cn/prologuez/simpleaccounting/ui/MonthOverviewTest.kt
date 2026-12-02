@@ -58,24 +58,27 @@ class MonthOverviewTest {
     }
 
     @Test
-    fun `觉察用的支出与列表合计是同一份结果`() {
+    fun `觉察按同期计算，列表与预算仍使用当月合计`() {
         val state = buildMonthOverview(
             month = month,
             today = today,
             entries = listOf(
                 record(id = 1L, type = EntryType.INCOME, amountCents = 800_000L),
                 record(id = 2L, type = EntryType.EXPENSE, amountCents = 3_200L),
+                record(id = 3L, amountCents = 900L, date = month.atDay(12)),
             ),
             previousMonthEntries = listOf(
-                record(id = 9L, type = EntryType.EXPENSE, amountCents = 1_600L),
+                record(id = 9L, amountCents = 1_600L, date = month.minusMonths(1).atDay(11)),
+                record(id = 10L, amountCents = 8_000L, date = month.minusMonths(1).atDay(12)),
             ),
             categoryNames = categoryNames,
         )
 
         val insight = requireNotNull(state.insight)
-        assertEquals(state.totals.expenseCents, insight.monthExpenseCents)
-        assertEquals(1_600L, insight.previousMonthExpenseCents)
-        assertEquals(100, insight.monthOverMonthPercent)
+        assertEquals(4_100L, state.totals.expenseCents)
+        assertEquals(3_200L, insight.period.expenseCents)
+        assertEquals(1_600L, insight.previousPeriod.expenseCents)
+        assertEquals(100L, insight.allExpenses.percentChange)
     }
 
     @Test
@@ -148,22 +151,28 @@ class MonthOverviewTest {
             previousMonthEntries = emptyList(),
         )
 
-        assertNull(requireNotNull(state.insight).previousMonthExpenseCents)
-        assertEquals("上月无数据", state.insight?.monthOverMonthText())
+        val insight = requireNotNull(state.insight)
+        assertFalse(insight.previousPeriod.hasEntries)
+        assertNull(insight.allExpenses.percentChange)
+        assertEquals("较上月同期多花 ¥10.00", insight.monthOverMonthText())
     }
 
     @Test
-    fun `上月只有收入时同样算上月无数据`() {
+    fun `上月只有收入时同期有账目且支出为零`() {
         val state = buildMonthOverview(
             month = month,
             today = today,
             entries = listOf(record(id = 1L, amountCents = 1_000L)),
             previousMonthEntries = listOf(
-                record(id = 9L, type = EntryType.INCOME, amountCents = 500_000L),
+                record(id = 9L, type = EntryType.INCOME, amountCents = 500_000L,
+                    date = month.minusMonths(1).atDay(1)),
             ),
         )
 
-        assertNull(requireNotNull(state.insight).previousMonthExpenseCents)
+        val insight = requireNotNull(state.insight)
+        assertTrue(insight.previousPeriod.hasEntries)
+        assertEquals(0L, insight.previousPeriod.expenseCents)
+        assertNull(insight.allExpenses.percentChange)
     }
 
     @Test

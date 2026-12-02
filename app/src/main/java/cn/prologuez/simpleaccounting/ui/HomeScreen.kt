@@ -1,5 +1,9 @@
 package cn.prologuez.simpleaccounting.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -45,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -77,12 +82,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.prologuez.simpleaccounting.SimpleAccountingApp
 import cn.prologuez.simpleaccounting.domain.EntryType
-import cn.prologuez.simpleaccounting.domain.InsightScope
 import cn.prologuez.simpleaccounting.domain.MonthTotals
-import cn.prologuez.simpleaccounting.domain.SpendingInsight
 import cn.prologuez.simpleaccounting.domain.ThemeMode
 import cn.prologuez.simpleaccounting.ui.theme.AppColors
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
@@ -122,6 +129,27 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             budgetRepository = container.budgetRepository,
         ),
     )
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(context, lifecycle, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshDate()
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = viewModel.refreshDate()
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            context.unregisterReceiver(receiver)
+        }
+    }
     val state by viewModel.uiState.collectAsState()
     val settingsViewModel: SettingsViewModel = viewModel(
         factory = SettingsViewModel.factory(
@@ -136,6 +164,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             entryRepository = container.entryRepository,
             categoryCatalog = container.categoryCatalog,
             tagRepository = container.tagRepository,
+            entryFormSaver = container.entryFormSaver,
         ),
     )
     val themeMode by settingsViewModel.themeMode.collectAsState()
@@ -429,7 +458,7 @@ private fun HomeTopBar(
     onSettingsClick: () -> Unit,
 ) {
     Column {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
@@ -442,15 +471,30 @@ private fun HomeTopBar(
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures { change, _ -> change.consume() }
                 },
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(
+                        onClickLabel = "设置",
+                        role = Role.Button,
+                        onClick = onSettingsClick,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "⩸", style = MaterialTheme.typography.titleLarge)
+            }
             Row(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MonthStepButton(label = "‹", description = "上个月", onClick = onPreviousMonth)
                 // 月份整体是胶囊按钮，点开是年份 + 月份选择器
                 Row(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .clip(RoundedCornerShape(percent = 50))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
                         .clickable(
@@ -458,12 +502,14 @@ private fun HomeTopBar(
                             role = Role.Button,
                             onClick = onMonthClick,
                         )
-                        .padding(horizontal = 16.dp.scaled(), vertical = 8.dp.scaled()),
+                        .padding(horizontal = 8.dp, vertical = 8.dp.scaled()),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = month,
                         style = MaterialTheme.typography.titleMedium.tabularFigures(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.width(6.dp.scaled()))
                     Text(
@@ -476,21 +522,7 @@ private fun HomeTopBar(
             }
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(48.dp.scaled())
-                    .clickable(
-                        onClickLabel = "设置",
-                        role = Role.Button,
-                        onClick = onSettingsClick,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = "⩸", style = MaterialTheme.typography.titleLarge)
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(48.dp.scaled())
+                    .size(48.dp)
                     .clickable(
                         onClickLabel = "统计报表",
                         role = Role.Button,
@@ -506,7 +538,7 @@ private fun HomeTopBar(
     }
 }
 
-/** 月份快捷切换箭头。点击区域固定 44dp，比文字本身大得多，避免点不中。 */
+/** 月份快捷切换箭头。 */
 @Composable
 private fun MonthStepButton(
     label: String,
@@ -515,7 +547,7 @@ private fun MonthStepButton(
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp.scaled())
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(
                 onClickLabel = description,
@@ -1279,13 +1311,6 @@ private fun HomeContentPreview() {
                 ),
                 budgetCents = 300_000L,
                 previousBudgetCents = 280_000L,
-                insight = SpendingInsight(
-                    monthExpenseCents = 12_345L,
-                    previousMonthExpenseCents = 11_000L,
-                    dailyAverageCents = 1_122L,
-                    daysInScope = 11,
-                    scope = InsightScope.ELAPSED_DAYS,
-                ),
             ),
             listState = MonthListState(),
             themeMode = ThemeMode.SYSTEM,

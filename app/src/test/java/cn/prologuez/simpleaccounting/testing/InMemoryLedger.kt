@@ -8,6 +8,7 @@ import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
 import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
 import cn.prologuez.simpleaccounting.data.repository.EntryTagLink
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
+import cn.prologuez.simpleaccounting.data.repository.EntryFormSaver
 import cn.prologuez.simpleaccounting.data.repository.LastUsedCategoryStore
 import cn.prologuez.simpleaccounting.data.repository.ThemeModeStore
 import cn.prologuez.simpleaccounting.data.repository.TagRepository
@@ -40,6 +41,23 @@ class InMemoryLedger(now: () -> Long = { 0L }) {
     val budgets: BudgetRepository = InMemoryBudgetRepository(state)
 
     val tags: TagRepository = InMemoryTagRepository(state)
+
+    val entryFormSaver = EntryFormSaver { draft ->
+        val id = draft.entryId
+        if (id == null) {
+            val added = entries.add(
+                draft.type, draft.amountCents, draft.categoryId, draft.date, draft.note,
+                draft.isOneTimeExpense,
+            )
+            tags.replaceEntryTags(added, draft.tagIds)
+        } else {
+            entries.update(
+                id, draft.type, draft.amountCents, draft.categoryId, draft.date, draft.note,
+                draft.isOneTimeExpense,
+            )
+            tags.replaceEntryTags(id, draft.tagIds)
+        }
+    }
 }
 
 /** 三个内存仓库共用的那份数据。 */
@@ -107,6 +125,7 @@ private class InMemoryEntryRepository(private val state: LedgerState) : EntryRep
         categoryId: Long,
         occurredOn: LocalDate,
         note: String,
+        isOneTimeExpense: Boolean,
     ): Long {
         require(amountCents > 0L) { "金额必须大于 0：$amountCents" }
         val id = state.nextEntryId++
@@ -120,6 +139,7 @@ private class InMemoryEntryRepository(private val state: LedgerState) : EntryRep
             occurredOn = occurredOn.toEpochDay(),
             createdAt = timestamp,
             updatedAt = timestamp,
+            isOneTimeExpense = type == EntryType.EXPENSE && isOneTimeExpense,
         )
         return id
     }
@@ -131,6 +151,7 @@ private class InMemoryEntryRepository(private val state: LedgerState) : EntryRep
         categoryId: Long,
         occurredOn: LocalDate,
         note: String,
+        isOneTimeExpense: Boolean?,
     ) {
         require(amountCents > 0L) { "金额必须大于 0：$amountCents" }
         requireNotNull(state.entries.value.firstOrNull { it.id == entryId }) { "账目不存在：$entryId" }
@@ -145,6 +166,8 @@ private class InMemoryEntryRepository(private val state: LedgerState) : EntryRep
                     note = note,
                     occurredOn = occurredOn.toEpochDay(),
                     updatedAt = state.timestamp(),
+                    isOneTimeExpense = type == EntryType.EXPENSE &&
+                        (isOneTimeExpense ?: entry.isOneTimeExpense),
                 )
             }
         }

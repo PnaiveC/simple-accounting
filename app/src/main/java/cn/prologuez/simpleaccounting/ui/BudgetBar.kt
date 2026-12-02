@@ -2,8 +2,11 @@ package cn.prologuez.simpleaccounting.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -35,7 +38,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.prologuez.simpleaccounting.domain.BudgetLevel
@@ -52,8 +54,7 @@ import cn.prologuez.simpleaccounting.ui.theme.tabularFigures
  * 首页底部预算栏（v1.1 的第一项功能）。
  *
  * 两种状态：
- * - 未设置：虚线圆角框 + 大号「＋」+ 灰字「点击添加本月预算」，点开是预算编辑弹窗
- * - 已设置：本月总预算 / 已用占比进度条 / 当前剩余预算（超支时换成 ⚠️ 提示）
+ * 未设置时提供预算编辑入口，已设置时展示总额、使用率和预算状态。
  *
  * 阈值配色（plan.md 预算栏「颜色阈值逻辑」）：剩余 >25% 主色，≤25% 橙字黄条，
  * 超支深橙。颜色只作辅助，百分比与剩余金额都是文字，色觉障碍用户也读得出来。
@@ -121,7 +122,7 @@ private fun EmptyBudgetEntry(onClick: () -> Unit) {
             .clip(RoundedCornerShape(12.dp))
             .dashedBorder(color = MaterialTheme.colorScheme.outlineVariant)
             .clickable(
-                onClickLabel = "添加本月预算",
+                onClickLabel = "设置预算",
                 role = Role.Button,
                 onClick = onClick,
             ),
@@ -134,7 +135,7 @@ private fun EmptyBudgetEntry(onClick: () -> Unit) {
                 color = LocalAppColors.current.secondaryText,
             )
             Text(
-                text = "点击添加本月预算",
+                text = "设置预算",
                 style = MaterialTheme.typography.bodySmall,
                 color = LocalAppColors.current.secondaryText,
             )
@@ -142,7 +143,7 @@ private fun EmptyBudgetEntry(onClick: () -> Unit) {
     }
 }
 
-/** 已设置预算：总额 + 已用占比 + 进度条 + 剩余（超支时换成 ⚠️ 提示）。整块可点，进编辑弹窗。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BudgetSummary(
     budgetCents: Long,
@@ -159,26 +160,20 @@ private fun BudgetSummary(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(
-                onClickLabel = "修改本月预算",
+                onClickLabel = "修改预算",
                 role = Role.Button,
                 onClick = onClick,
             ),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp.scaled())) {
             Text(
-                text = "本月总预算：¥${Money.formatCents(budgetCents)}",
+                text = "总预算 ¥${Money.formatCents(budgetCents)}",
                 style = MaterialTheme.typography.bodyMedium.tabularFigures(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
-            // 大字号下总额与百分比会贴到一起，留出固定间隙
-            Spacer(modifier = Modifier.width(8.dp.scaled()))
             Text(
                 text = "已用 ${100 - remainingPercent}%",
                 style = MaterialTheme.typography.labelLarge.tabularFigures(),
                 color = levelColor,
-                maxLines = 1,
             )
         }
         Spacer(modifier = Modifier.height(6.dp.scaled()))
@@ -187,21 +182,12 @@ private fun BudgetSummary(
             color = budgetBarColor(level),
         )
         Spacer(modifier = Modifier.height(6.dp.scaled()))
-        if (level == BudgetLevel.OVERSPENT) {
-            Text(
-                text = "⚠ 本月已超支 · 剩余 ¥-${Money.formatCents(-remainingCents)}",
-                style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                fontWeight = FontWeight.SemiBold,
-                color = levelColor,
-            )
-        } else {
-            Text(
-                text = "当前剩余预算：¥${Money.formatCents(remainingCents)}",
-                style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                fontWeight = if (level == BudgetLevel.LOW) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (level == BudgetLevel.LOW) levelColor else LocalAppColors.current.secondaryText,
-            )
-        }
+        Text(
+            text = budgetStatusText(remainingCents),
+            style = MaterialTheme.typography.bodySmall.tabularFigures(),
+            fontWeight = if (level == BudgetLevel.NORMAL) FontWeight.Normal else FontWeight.SemiBold,
+            color = if (level == BudgetLevel.NORMAL) LocalAppColors.current.secondaryText else levelColor,
+        )
     }
 }
 

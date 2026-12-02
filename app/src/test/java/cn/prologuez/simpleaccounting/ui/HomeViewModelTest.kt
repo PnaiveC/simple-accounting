@@ -12,7 +12,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Rule
@@ -28,7 +27,7 @@ class HomeViewModelTest {
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
 
-    private val today = LocalDate.of(2026, 9, 11)
+    private var today = LocalDate.of(2026, 9, 11)
     private val september = YearMonth.of(2026, 9)
     private val august = YearMonth.of(2026, 8)
 
@@ -98,7 +97,7 @@ class HomeViewModelTest {
     @Test
     fun `预算与觉察数据随月份一起联动`() = runBlocking {
         seed()
-        addExpense(august, day = 31, cents = 10_000L)
+        addExpense(august, day = 11, cents = 10_000L)
         addExpense(september, day = 3, cents = 12_000L)
         ledger.budgets.set(september, 300_000L)
         ledger.budgets.set(august, 200_000L)
@@ -110,8 +109,8 @@ class HomeViewModelTest {
         assertEquals(300_000L, septemberState.budgetCents)
         assertEquals(200_000L, septemberState.previousBudgetCents)
         val insight = requireNotNull(septemberState.insight) { "觉察数据不该为空" }
-        assertEquals(10_000L, insight.previousMonthExpenseCents)
-        assertEquals(20, insight.monthOverMonthPercent)
+        assertEquals(10_000L, insight.previousPeriod.expenseCents)
+        assertEquals(20L, insight.allExpenses.percentChange)
         assertEquals(11, insight.daysInScope)
         assertEquals(1_091L, insight.dailyAverageCents)
 
@@ -124,8 +123,30 @@ class HomeViewModelTest {
         assertEquals(0L, augustState.previousBudgetCents)
         assertEquals(0L, augustState.totals.incomeCents)
         val augustInsight = requireNotNull(augustState.insight)
-        assertNull(augustInsight.previousMonthExpenseCents)
+        assertFalse(augustInsight.previousPeriod.hasEntries)
         assertEquals(31, augustInsight.daysInScope)
+    }
+
+    @Test
+    fun `跨天推进同期截止日，跨月跟随当前月`() = runBlocking {
+        seed()
+        addExpense(august, day = 12, cents = 3_200L)
+        addExpense(september, day = 1, cents = 100L)
+        val viewModel = homeViewModel()
+        val collector = launch { viewModel.uiState.collect {} }
+        val first = awaitState(viewModel) { it.insight != null }
+        assertEquals(0L, first.insight?.previousPeriod?.expenseCents)
+
+        today = today.plusDays(1)
+        viewModel.refreshDate()
+        val nextDay = awaitState(viewModel) { it.insight?.daysInScope == 12 }
+        assertEquals(3_200L, nextDay.insight?.previousPeriod?.expenseCents)
+
+        today = LocalDate.of(2026, 10, 1)
+        viewModel.refreshDate()
+        val nextMonth = awaitState(viewModel) { it.month.monthValue == 10 && !it.isLoading }
+        assertEquals(100L, nextMonth.insight?.previousPeriod?.expenseCents)
+        collector.cancel()
     }
 
     @Test

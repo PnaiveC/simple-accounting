@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -62,7 +67,7 @@ import java.time.format.DateTimeFormatter
 /**
  * 记一笔 / 编辑账目。
  *
- * [entryId] 为 null 表示新增。保存或删除完成后调用 [onClose] 回到列表，
+ * 保存完成后调用 [onClose] 回到列表，
  * 列表与合计由数据库 Flow 自动刷新。
  */
 @Composable
@@ -77,7 +82,8 @@ fun EntryFormScreen(
     LaunchedEffect(Unit) {
         viewModel.finished.collect { onClose() }
     }
-    BackHandler(onBack = onClose)
+    val closeIfIdle = { if (!state.isSaving) onClose() }
+    BackHandler(onBack = closeIfIdle)
 
     EntryFormContent(
         state = state,
@@ -85,6 +91,7 @@ fun EntryFormScreen(
         onTypeChange = viewModel::onTypeChange,
         onCategorySelect = viewModel::onCategorySelect,
         onTagToggle = viewModel::onTagToggle,
+        onOneTimeExpenseChange = viewModel::onOneTimeExpenseChange,
         onNoteChange = viewModel::onNoteChange,
         onDateChange = viewModel::onDateChange,
         onToday = viewModel::onToday,
@@ -95,7 +102,7 @@ fun EntryFormScreen(
         onArchiveTag = viewModel::onArchiveTag,
         onTagErrorClear = viewModel::onTagErrorClear,
         onSave = viewModel::onSave,
-        onClose = onClose,
+        onClose = closeIfIdle,
         modifier = modifier,
     )
 }
@@ -107,6 +114,7 @@ private fun EntryFormContent(
     onTypeChange: (EntryType) -> Unit,
     onCategorySelect: (Long) -> Unit,
     onTagToggle: (Long) -> Unit,
+    onOneTimeExpenseChange: (Boolean) -> Unit,
     onNoteChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
     onToday: () -> Unit,
@@ -123,18 +131,27 @@ private fun EntryFormContent(
     var showDatePicker by remember { mutableStateOf(false) }
     var showCategoryManager by remember { mutableStateOf(false) }
     var showTagManager by remember { mutableStateOf(false) }
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding()) {
             FormTopBar(
                 title = if (state.isEditing) "编辑账目" else "记一笔",
                 canSave = state.canSave,
                 onClose = onClose,
                 onSave = onSave,
             )
+            if (state.errorMessage != null) {
+                Text(
+                    text = state.errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
 
             // 字段区可滚动：字体放大时不会把内容挤出屏幕
             Column(
@@ -154,6 +171,15 @@ private fun EntryFormContent(
                     onTagToggle = onTagToggle,
                     onManageClick = { showTagManager = true },
                 )
+                if (state.type == EntryType.EXPENSE && !state.isLoading) {
+                    FilterChip(
+                        selected = state.isOneTimeExpense,
+                        onClick = { onOneTimeExpenseChange(!state.isOneTimeExpense) },
+                        label = { Text("一次性支出") },
+                        enabled = !state.isSaving,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
 
                 SectionLabel(text = "描述", modifier = Modifier.padding(top = 16.dp.scaled()))
                 OutlinedTextField(
@@ -195,22 +221,16 @@ private fun EntryFormContent(
                     )
                 }
 
-                if (state.errorMessage != null) {
-                    Text(
-                        text = state.errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 16.dp.scaled()),
-                    )
-                }
                 Spacer(modifier = Modifier.height(16.dp.scaled()))
             }
 
             // 表单固定在底部，需要避让手势导航条
-            AmountKeypad(
-                onKey = onKey,
-                innerModifier = Modifier.navigationBarsPadding(),
-            )
+            if (!isImeVisible) {
+                AmountKeypad(
+                    onKey = onKey,
+                    innerModifier = Modifier.navigationBarsPadding(),
+                )
+            }
         }
     }
 
@@ -904,6 +924,7 @@ private fun EntryFormPreview() {
             onTypeChange = {},
             onCategorySelect = {},
             onTagToggle = {},
+            onOneTimeExpenseChange = {},
             onNoteChange = {},
             onDateChange = {},
             onToday = {},
