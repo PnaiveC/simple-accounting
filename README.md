@@ -6,6 +6,8 @@
 
 当前交接见 [HANDOFF.md](docs/HANDOFF.md)，本轮规则与验收见 [安卓体验与稳定性](docs/ANDROID-STABILIZATION-DRAFT.md)，技术经验见 [EXPERIENCE.md](docs/EXPERIENCE.md)。
 
+产品方向和版本安排见[预算管理与消费觉察路线](docs/ROADMAP.md)。
+
 ## 核心功能
 
 - 快速记一笔：自绘数字键盘，默认当天和上次使用的分类。
