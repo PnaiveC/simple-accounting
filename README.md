@@ -2,7 +2,7 @@
 
 一个本地优先的安卓记账工具，用于快速记录日常收支，并通过预算、月度对比和多维报表发现消费结构。
 
-当前版本为 `0.3.2`（versionCode 6）。核心数据保存在设备本地，无需登录。
+当前版本为 `0.3.3`（versionCode 7）。核心数据保存在设备本地，无需登录。
 
 当前交接见 [HANDOFF.md](docs/HANDOFF.md)，本轮规则与验收见 [安卓体验与稳定性](docs/ANDROID-STABILIZATION-DRAFT.md)，技术经验见 [EXPERIENCE.md](docs/EXPERIENCE.md)。
 
@@ -13,7 +13,9 @@
 - 预算与觉察：设置月度预算，查看余额或超支金额。当前月对比上月同期，可同时查看排除一次性支出后的变化。
 - 分类与标签：按收支类型维护分类；账目支持多标签，删除采用归档。
 - 多维统计：月/年总览、趋势图、分类/标签环形图、逐日明细，以及金额、分类、收支类型筛选。
-- 数据设置：深色/浅色/跟随系统主题，全部账目导出为 CSV 并调用系统分享。
+- 数据设置：主题切换、全量 CSV 导出，以及包含账目、分类、标签和预算的完整本地备份与恢复。
+
+接入前维护见 [维护记录](docs/ANDROID-PRE-INTEGRATION.md)。跨端决策分别见 [共享契约](docs/integration/SHARED-CONTRACT.md)、[同步策略](docs/integration/SYNC-STRATEGY.md)、[仓库边界](docs/adr/0002-two-repositories.md)和[联调测试](docs/integration/INTEGRATION-TESTS.md)。提交与发版步骤见 [Git 提交流程](docs/RELEASE-WORKFLOW.md)。
 
 ## 技术栈
 

@@ -4,8 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,11 +34,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
@@ -73,6 +79,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +89,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -100,6 +108,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -151,6 +160,11 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         }
     }
     val state by viewModel.uiState.collectAsState()
+    LaunchedEffect(viewModel, context) {
+        viewModel.writeErrors.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
     val settingsViewModel: SettingsViewModel = viewModel(
         factory = SettingsViewModel.factory(
             themeModeStore = container.themeModeStore,
@@ -175,6 +189,65 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     var formEntryId by rememberSaveable { mutableLongStateOf(FORM_CLOSED) }
     var isExporting by remember { mutableStateOf(false) }
     var showReport by rememberSaveable { mutableStateOf(false) }
+    var pendingRestore by rememberSaveable { mutableStateOf<String?>(null) }
+    var backupOperation by remember { mutableStateOf<String?>(null) }
+
+    fun transferBackup(label: String, operation: suspend () -> Unit) {
+        if (backupOperation != null) return
+        backupOperation = label
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { operation() }
+                Toast.makeText(context, "${label}完成", Toast.LENGTH_SHORT).show()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                Toast.makeText(context, "${label}失败，请检查文件或存储空间", Toast.LENGTH_LONG).show()
+            } finally {
+                backupOperation = null
+            }
+        }
+    }
+
+    val createBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) transferBackup("备份") {
+            val bytes = container.ledgerBackup.export()
+            requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+        }
+    }
+    val selectBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pendingRestore = uri?.toString()
+    }
+
+    pendingRestore?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("用备份替换当前账本？") },
+            text = { Text("恢复将替换本机账目、分类、标签和预算。可先备份当前账本。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestore = null
+                    transferBackup("恢复") {
+                        requireNotNull(context.contentResolver.openInputStream(Uri.parse(selected))).use {
+                            container.ledgerBackup.restore(it)
+                        }
+                    }
+                }) { Text("替换并恢复") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("取消") } },
+        )
+    }
+    backupOperation?.let { label ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("正在$label") },
+            text = { CircularProgressIndicator() },
+            confirmButton = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        )
+    }
 
     // 月度列表的交互状态与规则都在 MonthListInteraction（见 docs/adr/0001）
     var listState by remember { mutableStateOf(MonthListState()) }
@@ -199,16 +272,25 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     }
 
     if (formEntryId != FORM_CLOSED) {
+        LaunchedEffect(formEntryId) {
+            entryFormViewModel.restore(
+                targetEntryId = formEntryId.takeUnless { it == FORM_NEW_ENTRY },
+                defaultDate = defaultEntryDate(state.month, state.asOfDate),
+            )
+        }
         EntryFormScreen(
             viewModel = entryFormViewModel,
-            onClose = { formEntryId = FORM_CLOSED },
+            onClose = {
+                entryFormViewModel.close()
+                formEntryId = FORM_CLOSED
+            },
             modifier = modifier,
         )
         return
     }
 
     if (showReport) {
-        ReportScreen(onClose = { showReport = false })
+        ReportScreen(asOfDate = state.asOfDate, onClose = { showReport = false })
         return
     }
 
@@ -227,6 +309,8 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         onBudgetClear = viewModel::clearBudget,
         onBudgetUsePrevious = viewModel::usePreviousMonthBudget,
         onThemeModeSelect = settingsViewModel::setThemeMode,
+        onBackup = { createBackup.launch("节流记账-${LocalDate.now()}.json") },
+        onRestoreBackup = { selectBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
         onExportCsv = {
             if (!isExporting) {
                 isExporting = true
@@ -235,7 +319,9 @@ fun HomeScreen(modifier: Modifier = Modifier) {
                         val csv = settingsViewModel.buildCsv()
                         val file = withContext(Dispatchers.IO) { container.csvExporter.writeToCache(csv) }
                         context.startActivity(container.csvExporter.shareChooser(file))
-                    } catch (error: Throwable) {
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
                         Toast.makeText(
                             context,
                             "导出失败：${error.message ?: "未知错误"}",
@@ -279,6 +365,8 @@ private fun HomeContent(
     onBudgetUsePrevious: () -> Unit,
     onThemeModeSelect: (ThemeMode) -> Unit,
     onExportCsv: () -> Unit,
+    onBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
     onAddClick: () -> Unit,
     onReportClick: () -> Unit,
     onMonthSelect: (YearMonth) -> Unit,
@@ -297,6 +385,8 @@ private fun HomeContent(
                     isExporting = isExporting,
                     onThemeModeSelect = onThemeModeSelect,
                     onExportCsv = onExportCsv,
+                    onBackup = onBackup,
+                    onRestoreBackup = onRestoreBackup,
                 )
             }
         },
@@ -360,6 +450,7 @@ private fun HomeContent(
                         else -> {
                             EntryList(
                                 rows = state.rows,
+                                today = state.asOfDate,
                                 selectedIds = listState.selectedIds,
                                 openedRowId = listState.openedRowId,
                                 onAction = onAction,
@@ -611,6 +702,7 @@ private fun SummaryLine(
 @Composable
 private fun EntryList(
     rows: List<EntryRow>,
+    today: LocalDate,
     selectedIds: Set<Long>,
     openedRowId: Long,
     onAction: (MonthListAction) -> Unit,
@@ -618,7 +710,6 @@ private fun EntryList(
     val selectionMode = selectedIds.isNotEmpty()
     // 同一天只显示一次日期：分组标题写日期，组内条目的日期列留空但保持对齐
     val groups = remember(rows) { groupEntriesByDate(rows) }
-    val today = LocalDate.now()
     val listState = rememberLazyListState()
 
     // 一滚动就等于离开了那一行：把展开的删除收回去
@@ -633,7 +724,8 @@ private fun EntryList(
     ) {
         groups.forEach { group ->
             item(key = "date-${group.date}") {
-                DateGroupHeader(label = formatDateHeaderLabel(group.date, today))
+                val label = formatDateHeaderLabel(group.date, today)
+                DateGroupHeader(label = if (group.date > today) "$label · 未发生" else label)
             }
             items(items = group.rows, key = { it.id }) { row ->
                 EntryRowItem(
@@ -711,7 +803,9 @@ private fun EntryRowItem(
     Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
         // 底层：左滑后露出的删除动作（编辑直接点单元格进入，不再重复放一个按钮）
         Row(
-            modifier = Modifier.matchParentSize(),
+            modifier = Modifier.matchParentSize().then(
+                if (!isOpen || isSelectionMode) Modifier.clearAndSetSemantics {} else Modifier,
+            ),
             horizontalArrangement = Arrangement.End,
         ) {
             SwipeActionButton(
@@ -1094,10 +1188,13 @@ private fun SettingsPanel(
     isExporting: Boolean,
     onThemeModeSelect: (ThemeMode) -> Unit,
     onExportCsv: () -> Unit,
+    onBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp.scaled(), vertical = 20.dp.scaled()),
     ) {
         Text(text = "设置", style = MaterialTheme.typography.headlineSmall)
@@ -1149,6 +1246,14 @@ private fun SettingsPanel(
         ) {
             Text(text = if (isExporting) "正在导出…" else "导出 CSV")
         }
+        Spacer(modifier = Modifier.height(12.dp.scaled()))
+        Text(
+            "账本备份包含账目、分类、标签和预算。请妥善保管明文备份文件。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalAppColors.current.secondaryText,
+        )
+        TextButton(onClick = onBackup) { Text("备份账本") }
+        TextButton(onClick = onRestoreBackup) { Text("恢复账本") }
     }
 }
 
@@ -1322,6 +1427,8 @@ private fun HomeContentPreview() {
             onBudgetUsePrevious = {},
             onThemeModeSelect = {},
             onExportCsv = {},
+            onBackup = {},
+            onRestoreBackup = {},
             onAddClick = {},
             onReportClick = {},
             onMonthSelect = {},

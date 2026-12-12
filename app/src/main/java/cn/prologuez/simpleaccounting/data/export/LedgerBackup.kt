@@ -1,0 +1,146 @@
+package cn.prologuez.simpleaccounting.data.export
+
+import androidx.room.withTransaction
+import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
+import cn.prologuez.simpleaccounting.data.local.entity.BudgetEntity
+import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
+import cn.prologuez.simpleaccounting.data.local.entity.EntryEntity
+import cn.prologuez.simpleaccounting.data.local.entity.EntryTagCrossRef
+import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
+import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.domain.Money
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.time.LocalDate
+import java.time.YearMonth
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+
+class LedgerBackup(private val database: SimpleAccountingDatabase) {
+    private val dao = database.ledgerBackupDao()
+
+    suspend fun export(): ByteArray {
+        val snapshot = database.withTransaction {
+            Snapshot(dao.entries(), dao.categories(), dao.budgets(), dao.tags(), dao.links())
+        }
+        return snapshot.encode().toString().toByteArray(Charsets.UTF_8).also {
+            require(it.size <= MAX_BYTES) { "账本超过备份文件大小上限" }
+        }
+    }
+
+    /** 文件先完整解析和验证，数据库只接收通过检查的快照。 */
+    suspend fun restore(source: InputStream) {
+        val buffer = ByteArray(8192)
+        val output = ByteArrayOutputStream()
+        while (true) {
+            val count = source.read(buffer)
+            if (count == -1) break
+            require(output.size() <= MAX_BYTES - count) { "备份文件过大" }
+            output.write(buffer, 0, count)
+        }
+        val parser = JSONTokener(output.toString("UTF-8"))
+        val snapshot = Snapshot.decode(parser.nextValue() as JSONObject)
+        require(parser.nextClean() == '\u0000') { "备份文件包含额外数据" }
+        snapshot.validate()
+        database.withTransaction {
+            dao.clearEntries()
+            dao.clearCategories()
+            dao.clearBudgets()
+            dao.clearTags()
+            dao.insertCategories(snapshot.categories)
+            dao.insertEntries(snapshot.entries)
+            dao.insertBudgets(snapshot.budgets)
+            dao.insertTags(snapshot.tags)
+            dao.insertLinks(snapshot.links)
+        }
+    }
+
+    private companion object {
+        const val MAX_BYTES = 32 * 1024 * 1024
+    }
+}
+
+private data class Snapshot(
+    val entries: List<EntryEntity>,
+    val categories: List<CategoryEntity>,
+    val budgets: List<BudgetEntity>,
+    val tags: List<TagEntity>,
+    val links: List<EntryTagCrossRef>,
+) {
+    fun encode() = JSONObject()
+        .put("format", FORMAT)
+        .put("version", VERSION)
+        .put("entries", entries.rows {
+            row(id, amountCents, type, categoryId, note, occurredOn, createdAt, updatedAt, isOneTimeExpense)
+        })
+        .put("categories", categories.rows { row(id, name, type, sortOrder, isArchived) })
+        .put("budgets", budgets.rows { row(yearMonth, amountCents) })
+        .put("tags", tags.rows { row(id, name, isArchived) })
+        .put("entryTags", links.rows { row(entryId, tagId) })
+
+    fun validate() {
+        val categoryById = categories.associateBy { it.id }
+        val entryIds = entries.map { it.id }.toSet()
+        val tagIds = tags.map { it.id }.toSet()
+        require(categoryById.size == categories.size && entryIds.size == entries.size && tagIds.size == tags.size)
+        require(tags.all { it.id > 0 && it.name.isNotBlank() } && tags.distinctBy { it.name }.size == tags.size)
+        val types = EntryType.entries.map { it.code }
+        require(categories.all { it.id > 0 && it.type in types && it.name.isNotBlank() })
+        require(budgets.distinctBy { it.yearMonth }.size == budgets.size)
+        budgets.forEach {
+            require(YearMonth.parse(it.yearMonth).toString() == it.yearMonth && it.amountCents in 0..Money.MAX_CENTS)
+        }
+        entries.forEach {
+            LocalDate.ofEpochDay(it.occurredOn)
+            require(it.id > 0 && it.amountCents in 1..Money.MAX_CENTS && it.type in types &&
+                it.categoryId > 0 &&
+                (!it.isOneTimeExpense || it.type == EntryType.EXPENSE.code))
+        }
+        require(links.toSet().size == links.size && links.all { it.entryId in entryIds && it.tagId in tagIds })
+    }
+
+    companion object {
+        private const val FORMAT = "simple-accounting-ledger"
+        private const val VERSION = 1
+
+        fun decode(root: JSONObject): Snapshot {
+            require(root.getString("format") == FORMAT && root.int("version") == VERSION)
+            return Snapshot(
+                entries = root.rows("entries", 9) {
+                    EntryEntity(long(0), long(1), int(2), long(3), text(4), long(5), long(6), long(7), bool(8))
+                },
+                categories = root.rows("categories", 5) {
+                    CategoryEntity(long(0), text(1), int(2), int(3), bool(4))
+                },
+                budgets = root.rows("budgets", 2) { BudgetEntity(text(0), long(1)) },
+                tags = root.rows("tags", 3) { TagEntity(long(0), text(1), bool(2)) },
+                links = root.rows("entryTags", 2) { EntryTagCrossRef(long(0), long(1)) },
+            )
+        }
+    }
+}
+
+private fun row(vararg values: Any) = JSONArray().apply { values.forEach { put(it) } }
+
+private fun <T> List<T>.rows(encode: T.() -> JSONArray) =
+    JSONArray().apply { this@rows.forEach { put(it.encode()) } }
+
+private fun <T> JSONObject.rows(key: String, width: Int, decode: JSONArray.() -> T): List<T> {
+    val rows = getJSONArray(key)
+    return List(rows.length()) { index ->
+        rows.getJSONArray(index).also { require(it.length() == width) }.decode()
+    }
+}
+
+private fun Any.asLong(): Long {
+    require(this is Int || this is Long)
+    return (this as Number).toLong()
+}
+
+private fun Long.asInt(): Int = toInt().also { require(it.toLong() == this) }
+private fun JSONObject.int(key: String): Int = get(key).asLong().asInt()
+private fun JSONArray.long(index: Int): Long = get(index).asLong()
+private fun JSONArray.int(index: Int): Int = long(index).asInt()
+private fun JSONArray.text(index: Int): String = get(index) as String
+private fun JSONArray.bool(index: Int): Boolean = get(index) as Boolean

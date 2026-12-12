@@ -110,7 +110,8 @@ data class EntryFormUiState(
     }
 
     val canSave: Boolean
-        get() = !isLoading && !isSaving && amountCents != null && selectedCategoryId != null
+        get() = !isLoading && !isSaving && date <= today &&
+            amountCents != null && selectedCategoryId != null
 }
 
 private val ENTRY_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")

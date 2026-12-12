@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
 import cn.prologuez.simpleaccounting.data.local.dao.CategoryDao
 import cn.prologuez.simpleaccounting.domain.EntryType
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,7 +31,7 @@ class CategoryRepositoryTest {
             SimpleAccountingDatabase::class.java,
         ).build()
         categoryDao = database.categoryDao()
-        repository = RoomCategoryRepository(categoryDao)
+        repository = RoomCategoryRepository(database)
     }
 
     @After
@@ -103,5 +105,28 @@ class CategoryRepositoryTest {
         val error = runCatching { repository.archive(incomeCategoryId) }
 
         assertTrue(error.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun `并发初始化与同名添加只写入一份`() = runBlocking {
+        List(6) { async { RoomCategoryRepository(database).ensureSeeded() } }.awaitAll()
+        assertEquals(6, categoryDao.count())
+        val attempts = List(6) {
+            async { runCatching { RoomCategoryRepository(database).add(EntryType.EXPENSE, "咖啡") } }
+        }.awaitAll()
+        assertEquals(1, attempts.count { it.isSuccess })
+        assertEquals(1, repository.categoriesOf(EntryType.EXPENSE).count { it.name == "咖啡" })
+    }
+
+    @Test
+    fun `并发归档最后两个分类仍保留一个`() = runBlocking {
+        repository.ensureSeeded()
+        val first = repository.categoriesOf(EntryType.INCOME).single().id
+        val second = repository.add(EntryType.INCOME, "工资")
+        val attempts = listOf(first, second).map { id ->
+            async { runCatching { RoomCategoryRepository(database).archive(id) } }
+        }.awaitAll()
+        assertEquals(1, attempts.count { it.isSuccess })
+        assertEquals(1, repository.categoriesOf(EntryType.INCOME).size)
     }
 }

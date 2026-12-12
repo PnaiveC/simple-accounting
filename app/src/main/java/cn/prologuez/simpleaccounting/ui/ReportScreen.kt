@@ -83,6 +83,7 @@ import cn.prologuez.simpleaccounting.domain.reportReferenceLineCents
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
 import cn.prologuez.simpleaccounting.ui.theme.tabularFigures
 import cn.prologuez.simpleaccounting.ui.theme.scaled
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import kotlin.math.atan2
@@ -90,6 +91,7 @@ import kotlin.math.abs
 
 @Composable
 fun ReportScreen(
+    asOfDate: LocalDate,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -105,6 +107,9 @@ fun ReportScreen(
         ),
     )
     val state by viewModel.uiState.collectAsState()
+    LaunchedEffect(asOfDate) {
+        viewModel.refreshDate(asOfDate)
+    }
 
     BackHandler(onBack = onClose)
     ReportContent(

@@ -67,6 +67,7 @@ class ReportViewModel(
         ),
     )
     private val filters = MutableStateFlow(ReportFilters())
+    private val reportDate = MutableStateFlow(today())
     private val dimension = MutableStateFlow(ReportDimension.CATEGORY)
     private val shareType = MutableStateFlow(EntryType.EXPENSE)
 
@@ -92,7 +93,7 @@ class ReportViewModel(
                     tags = tags,
                 )
             }
-            combine(loadedData, dimension, shareType) { data, selectedDimension, selectedType ->
+            combine(loadedData, dimension, shareType, reportDate) { data, selectedDimension, selectedType, asOfDate ->
                 ReportUiState(
                     period = query.period,
                     isLoading = false,
@@ -103,7 +104,7 @@ class ReportViewModel(
                     tags = data.tags,
                     aggregate = buildReport(
                         period = query.period,
-                        today = today(),
+                        today = asOfDate,
                         entries = data.reportEntries,
                         categoryNames = data.categories.associate { it.id to it.name },
                         tagNames = data.tags.associate { it.id to it.name },
@@ -133,6 +134,10 @@ class ReportViewModel(
                 ),
             ),
         )
+
+    fun refreshDate(date: LocalDate) {
+        reportDate.value = date
+    }
 
     fun setPeriodType(type: ReportPeriodType) {
         period.value = period.value.withType(type)

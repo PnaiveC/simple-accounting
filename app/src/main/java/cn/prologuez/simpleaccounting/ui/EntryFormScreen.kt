@@ -34,6 +34,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -194,6 +195,9 @@ private fun EntryFormContent(
                 )
 
                 SectionLabel(text = "日期", modifier = Modifier.padding(top = 16.dp.scaled()))
+                if (state.date > state.today) {
+                    Text("未来日期的旧账目暂不计入汇总，请修正日期", color = MaterialTheme.colorScheme.error)
+                }
                 Row(
                     modifier = Modifier.padding(top = 8.dp.scaled()),
                     verticalAlignment = Alignment.CenterVertically,
@@ -237,6 +241,7 @@ private fun EntryFormContent(
     if (showDatePicker) {
         DatePickerModal(
             initial = state.date,
+            latest = state.today,
             onDismiss = { showDatePicker = false },
             onSelect = onDateChange,
         )
@@ -864,11 +869,18 @@ private fun SectionLabel(
 @Composable
 private fun DatePickerModal(
     initial: LocalDate,
+    latest: LocalDate,
     onDismiss: () -> Unit,
     onSelect: (LocalDate) -> Unit,
 ) {
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = initial.toEpochDay() * MILLIS_PER_DAY,
+        initialSelectedDateMillis = minOf(initial, latest).toEpochDay() * MILLIS_PER_DAY,
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                utcTimeMillis <= latest.toEpochDay() * MILLIS_PER_DAY
+
+            override fun isSelectableYear(year: Int): Boolean = year <= latest.year
+        },
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,

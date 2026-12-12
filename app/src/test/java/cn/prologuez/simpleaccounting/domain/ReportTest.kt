@@ -93,7 +93,7 @@ class ReportTest {
     }
 
     @Test
-    fun `年视图趋势按十二个月汇总，日报仍保留逐日明细`() {
+    fun `年视图保留十二个月刻度，未来账目不计入支出`() {
         val report = buildReport(
             period = ReportPeriod(ReportPeriodType.YEAR, YearMonth.of(2026, 10)),
             today = LocalDate.of(2026, 10, 30),
@@ -111,9 +111,10 @@ class ReportTest {
 
         assertEquals(12, report.trend.size)
         assertEquals(300L, report.trend.first().expenseCents)
-        assertEquals(300L, report.trend.last().expenseCents)
-        assertEquals(3, report.dailyRows.size)
-        assertEquals(LocalDate.of(2026, 12, 31), report.dailyRows.first().date)
+        assertEquals(0L, report.trend.last().expenseCents)
+        assertEquals(300L, report.overview.expenseCents)
+        assertEquals(2, report.dailyRows.size)
+        assertEquals(LocalDate.of(2026, 1, 3), report.dailyRows.first().date)
     }
 
     @Test

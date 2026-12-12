@@ -32,6 +32,7 @@ data class HomeUiState(
     val previousBudgetCents: Long = 0L,
     /** 觉察视图数据；首次加载期间为 null，界面不显示这一行 */
     val insight: SpendingInsight? = null,
+    val asOfDate: LocalDate = LocalDate.now(),
 ) {
     val isEmpty: Boolean get() = !isLoading && rows.isEmpty()
 
@@ -45,7 +46,8 @@ data class HomeUiState(
     val visibleInsight: SpendingInsight? get() = if (isEmpty) null else insight
 
     companion object {
-        fun loading(month: YearMonth): HomeUiState = HomeUiState(month = month, isLoading = true)
+        fun loading(month: YearMonth, date: LocalDate = LocalDate.now()) =
+            HomeUiState(month = month, isLoading = true, asOfDate = date)
     }
 }
 

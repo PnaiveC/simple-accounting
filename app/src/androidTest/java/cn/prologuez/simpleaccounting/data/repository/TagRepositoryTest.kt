@@ -32,7 +32,7 @@ class TagRepositoryTest {
             SimpleAccountingDatabase::class.java,
         ).build()
         entries = RoomEntryRepository(database.entryDao())
-        categories = RoomCategoryRepository(database.categoryDao())
+        categories = RoomCategoryRepository(database)
         tags = RoomTagRepository(database.tagDao(), database.entryTagDao())
         categories.ensureSeeded()
     }

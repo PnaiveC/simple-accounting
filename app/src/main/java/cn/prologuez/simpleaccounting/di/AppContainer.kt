@@ -3,6 +3,7 @@ package cn.prologuez.simpleaccounting.di
 import android.content.Context
 import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
 import cn.prologuez.simpleaccounting.data.export.CsvExporter
+import cn.prologuez.simpleaccounting.data.export.LedgerBackup
 import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
 import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.repository.CategoryRepository
@@ -33,8 +34,10 @@ class AppContainer(context: Context) {
 
     val entryFormSaver by lazy { RoomEntryFormSaver(database, entryRepository, tagRepository) }
 
+    val ledgerBackup by lazy { LedgerBackup(database) }
+
     val categoryRepository: CategoryRepository by lazy {
-        RoomCategoryRepository(database.categoryDao())
+        RoomCategoryRepository(database)
     }
 
     val budgetRepository: BudgetRepository by lazy {

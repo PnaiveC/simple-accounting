@@ -10,6 +10,7 @@ import cn.prologuez.simpleaccounting.data.local.dao.BudgetDao
 import cn.prologuez.simpleaccounting.data.local.dao.CategoryDao
 import cn.prologuez.simpleaccounting.data.local.dao.EntryDao
 import cn.prologuez.simpleaccounting.data.local.dao.EntryTagDao
+import cn.prologuez.simpleaccounting.data.local.dao.LedgerBackupDao
 import cn.prologuez.simpleaccounting.data.local.dao.TagDao
 import cn.prologuez.simpleaccounting.data.local.entity.BudgetEntity
 import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
@@ -39,6 +40,8 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
 
     abstract fun entryTagDao(): EntryTagDao
+
+    abstract fun ledgerBackupDao(): LedgerBackupDao
 
     companion object {
         private const val DATABASE_NAME = "simple-accounting.db"

@@ -85,4 +85,25 @@ class BudgetMigrationTest {
         /** 迁移测试用的库名，与正式库区分开 */
         const val TEST_DATABASE = "budget-migration-test.db"
     }
+
+    @Test
+    fun `首个发布数据库可以沿完整迁移链升级到现版本`() {
+        val name = "complete-migration-test.db"
+        helper.createDatabase(name, 1).use {
+            it.execSQL("INSERT INTO categories VALUES (1, '吃饭', 0, 0, 0)")
+            it.execSQL("INSERT INTO entries VALUES (2, 3200, 0, 1, '午饭', 20333, 1000, 1000)")
+        }
+        helper.runMigrationsAndValidate(
+            name, 4, true,
+            SimpleAccountingDatabase.MIGRATION_1_2,
+            SimpleAccountingDatabase.MIGRATION_2_3,
+            SimpleAccountingDatabase.MIGRATION_3_4,
+        ).use { database ->
+            database.query("SELECT amountCents, isOneTimeExpense FROM entries WHERE id = 2").use {
+                check(it.moveToFirst())
+                assertEquals(3200L, it.getLong(0))
+                assertEquals(0, it.getInt(1))
+            }
+        }
+    }
 }

@@ -23,10 +23,11 @@ fun buildMonthOverview(
     budgetCents: Long = 0L,
     previousBudgetCents: Long = 0L,
 ): HomeUiState {
-    val totals = entries.toMonthTotals()
+    val totals = entries.filterNot { it.date.isAfter(today) }.toMonthTotals()
 
     return HomeUiState(
         month = month,
+        asOfDate = today,
         totals = totals,
         rows = entries
             .sortedWith(compareByDescending<EntryRecord> { it.date }.thenByDescending { it.id })

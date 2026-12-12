@@ -11,15 +11,20 @@ import cn.prologuez.simpleaccounting.data.repository.EntryRepository
 import cn.prologuez.simpleaccounting.data.toRecords
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 首页状态：当前月份的列表与收支合计都直接来自数据库，
@@ -35,6 +40,9 @@ class HomeViewModel(
     private data class MonthSelection(val month: YearMonth, val date: LocalDate)
 
     private val selection = MutableStateFlow(today().let { MonthSelection(YearMonth.from(it), it) })
+    private val writes = Mutex()
+    private val writeFailures = Channel<String>(Channel.BUFFERED)
+    val writeErrors = writeFailures.receiveAsFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<HomeUiState> = selection
@@ -58,18 +66,18 @@ class HomeViewModel(
                 )
             }
                 // 切换月份时先把标题改成新月，数据到了再填列表，避免标题滞后
-                .onStart { emit(HomeUiState.loading(month)) }
+                .onStart { emit(HomeUiState.loading(month, date)) }
         }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = HomeUiState.loading(selection.value.month),
+            initialValue = selection.value.let { HomeUiState.loading(it.month, it.date) },
         )
 
     /** 长按多选后的批量删除；左滑单条删除也走这里。 */
     fun deleteEntries(entryIds: List<Long>) {
         if (entryIds.isEmpty()) return
-        viewModelScope.launch { entryRepository.delete(entryIds) }
+        write("删除账目失败，请重试") { entryRepository.delete(entryIds) }
     }
 
     /** 切换月份（T6）。列表与合计由上面的 Flow 自动跟着变。 */
@@ -96,21 +104,33 @@ class HomeViewModel(
     fun setBudget(amountCents: Long) {
         if (amountCents <= 0L) return
         val month = selection.value.month
-        viewModelScope.launch { budgetRepository.set(month, amountCents) }
+        write("保存预算失败，请重试") { budgetRepository.set(month, amountCents) }
     }
 
     /** 清除当前查看月份的预算，回到「未设置」。 */
     fun clearBudget() {
         val month = selection.value.month
-        viewModelScope.launch { budgetRepository.clear(month) }
+        write("清除预算失败，请重试") { budgetRepository.clear(month) }
     }
 
     /** 「沿用上月预算」：把上月金额原样复制到当前月份；上月没设过就不动。 */
     fun usePreviousMonthBudget() {
         val month = selection.value.month
-        viewModelScope.launch {
+        write("沿用上月预算失败，请重试") {
             val previous = budgetRepository.amount(month.minusMonths(1))
             if (previous > 0L) budgetRepository.set(month, previous)
+        }
+    }
+
+    private fun write(failureMessage: String, operation: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                writes.withLock { operation() }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                writeFailures.send(failureMessage)
+            }
         }
     }
 

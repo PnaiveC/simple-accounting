@@ -137,6 +137,7 @@ fun buildReport(
 ): ReportAggregate {
     val filtered = entries
         .asSequence()
+        .filterNot { it.date.isAfter(today) }
         .filter(filters::matches)
         .sortedBy { it.date }
         .toList()

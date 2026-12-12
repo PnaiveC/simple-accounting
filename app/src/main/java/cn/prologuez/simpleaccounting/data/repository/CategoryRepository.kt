@@ -1,5 +1,8 @@
 package cn.prologuez.simpleaccounting.data.repository
 
+import androidx.room.withTransaction
+import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
+
 import cn.prologuez.simpleaccounting.data.DefaultCategories
 import cn.prologuez.simpleaccounting.data.local.dao.CategoryDao
 import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
@@ -49,8 +52,9 @@ interface CategoryRepository {
 
 /** Room 实现：唯一的生产 adapter。 */
 class RoomCategoryRepository(
-    private val categoryDao: CategoryDao,
+    private val database: SimpleAccountingDatabase,
 ) : CategoryRepository {
+    private val categoryDao: CategoryDao = database.categoryDao()
 
     override fun observeAll(): Flow<List<CategoryEntity>> = categoryDao.observeAll()
 
@@ -62,7 +66,7 @@ class RoomCategoryRepository(
     override suspend fun categoriesOf(type: EntryType): List<CategoryEntity> =
         categoryDao.getByType(type.code)
 
-    override suspend fun ensureSeeded() {
+    override suspend fun ensureSeeded(): Unit = database.withTransaction {
         if (categoryDao.count() == 0) {
             categoryDao.insertAll(DefaultCategories.all())
         }
@@ -73,7 +77,7 @@ class RoomCategoryRepository(
             ?.takeUnless { it.isArchived }
             ?: categoryDao.getByType(type.code).firstOrNull()
 
-    override suspend fun add(type: EntryType, name: String): Long {
+    override suspend fun add(type: EntryType, name: String): Long = database.withTransaction {
         val normalized = name.trim()
         require(normalized.isNotEmpty()) { "分类名称不能为空" }
         require(normalized.length <= MAX_CATEGORY_NAME_LENGTH) {
@@ -85,9 +89,9 @@ class RoomCategoryRepository(
         val archived = categoryDao.findByName(normalized, type.code)?.takeIf { it.isArchived }
         if (archived != null) {
             categoryDao.restore(archived.id, nextSortOrder)
-            return archived.id
+            return@withTransaction archived.id
         }
-        return categoryDao.insert(
+        categoryDao.insert(
             CategoryEntity(
                 name = normalized,
                 type = type.code,
@@ -96,7 +100,7 @@ class RoomCategoryRepository(
         )
     }
 
-    override suspend fun archive(categoryId: Long) {
+    override suspend fun archive(categoryId: Long) = database.withTransaction {
         val category = requireNotNull(categoryDao.getById(categoryId)) { "分类不存在：$categoryId" }
         require(!category.isArchived) { "分类已删除" }
         require(categoryDao.countActiveByType(category.type) > 1) { "每种收支至少保留一个分类" }

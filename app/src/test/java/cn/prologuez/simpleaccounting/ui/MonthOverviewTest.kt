@@ -58,7 +58,7 @@ class MonthOverviewTest {
     }
 
     @Test
-    fun `觉察按同期计算，列表与预算仍使用当月合计`() {
+    fun `同期比较正确，旧版未来账目仅保留在列表`() {
         val state = buildMonthOverview(
             month = month,
             today = today,
@@ -75,7 +75,8 @@ class MonthOverviewTest {
         )
 
         val insight = requireNotNull(state.insight)
-        assertEquals(4_100L, state.totals.expenseCents)
+        assertEquals(3_200L, state.totals.expenseCents)
+        assertTrue(state.rows.any { it.id == 3L })
         assertEquals(3_200L, insight.period.expenseCents)
         assertEquals(1_600L, insight.previousPeriod.expenseCents)
         assertEquals(100L, insight.allExpenses.percentChange)

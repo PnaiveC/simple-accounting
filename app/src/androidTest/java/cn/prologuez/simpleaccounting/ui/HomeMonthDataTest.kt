@@ -40,7 +40,7 @@ class HomeMonthDataTest {
             SimpleAccountingDatabase::class.java,
         ).build()
         entryRepository = RoomEntryRepository(database.entryDao())
-        categoryRepository = RoomCategoryRepository(database.categoryDao())
+        categoryRepository = RoomCategoryRepository(database)
     }
 
     @After

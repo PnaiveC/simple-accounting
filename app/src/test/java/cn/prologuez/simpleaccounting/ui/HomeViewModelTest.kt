@@ -1,6 +1,8 @@
 package cn.prologuez.simpleaccounting.ui
 
 import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
+import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
+import cn.prologuez.simpleaccounting.data.repository.EntryRepository
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.testing.InMemoryLastUsedCategoryStore
 import cn.prologuez.simpleaccounting.testing.InMemoryLedger
@@ -8,6 +10,8 @@ import cn.prologuez.simpleaccounting.testing.MainDispatcherRule
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -199,6 +203,32 @@ class HomeViewModelTest {
 
         assertEquals(0L, state.budgetCents)
         assertFalse(state.canUsePreviousBudget)
+    }
+
+    @Test
+    fun `删账和预算写入失败时发出反馈且保留账本`() = runBlocking {
+        seed()
+        addExpense(september, day = 1, cents = 100L)
+        ledger.budgets.set(september, 2_000L)
+        val originalId = ledger.entries.getAll().single().id
+        val viewModel = HomeViewModel(
+            entryRepository = object : EntryRepository by ledger.entries {
+                override suspend fun delete(entryIds: List<Long>) = error("disk")
+            },
+            categoryCatalog = catalog,
+            budgetRepository = object : BudgetRepository by ledger.budgets {
+                override suspend fun set(month: YearMonth, amountCents: Long) = error("disk")
+                override suspend fun clear(month: YearMonth) = error("disk")
+            },
+            today = { today },
+        )
+        viewModel.deleteEntries(listOf(originalId))
+        viewModel.setBudget(300L)
+        viewModel.clearBudget()
+        val messages = kotlinx.coroutines.withTimeout(3_000) { viewModel.writeErrors.take(3).toList() }
+        assertEquals(setOf("删除账目失败，请重试", "保存预算失败，请重试", "清除预算失败，请重试"), messages.toSet())
+        assertEquals(originalId, ledger.entries.getAll().single().id)
+        assertEquals(2_000L, ledger.budgets.amount(september))
     }
 
     /**

@@ -4,10 +4,10 @@
 
 ## 当前状态
 
-- 构建版本 `versionCode 6 / versionName 0.3.2`，包名 `cn.prologuez.simpleaccounting`。
+- 构建版本 `versionCode 7 / versionName 0.3.3`，包名 `cn.prologuez.simpleaccounting`。
 - 应用已是可运行的本地安卓记账工具：月度账目、快速录入/编辑/删除、预算与觉察、分类、标签、月/年报表、主题和 CSV 导出均已接入入口。
 - 0.3.2 增加同期支出比较和一次性支出标记，修复预算超支文案，账目和标签关联在同一事务保存。
-- 用户已确认安卓真机验收完成。
+- 用户已确认 0.3.2 真机验收完成。0.3.3 的变更和验证见 [接入前维护记录](ANDROID-PRE-INTEGRATION.md)。
 
 ## 事实优先级
 
@@ -26,7 +26,7 @@
 | 预算/觉察 | `HomeViewModel` 合并两月预算和账目 → `BudgetBar` / `SpendingInsightRow` |
 | 分类/标签 | 表单内管理 → `CategoryCatalog` / `TagRepository` |
 | 月/年报表 | 顶栏报表入口 → `ReportViewModel` → `buildReport` → `ReportScreen` |
-| 设置/导出 | 设置抽屉 → `SettingsViewModel` + `CsvExporter` |
+| 设置/导出/备份 | 设置抽屉 → `SettingsViewModel` + `CsvExporter` / `LedgerBackup` |
 
 ## 数据与关键约束
 
@@ -46,12 +46,7 @@
 
 ## 面向后续演进的建议顺序
 
-安卓是主端，网页是辅助端。安卓保留收支总览、预算、觉察和基础分析。当前处于决策讨论阶段。
-
-1. 安卓真机验收已完成。补安卓 CI 的方向已获认可，列为独立维护事项。
-2. 恢复安卓维护时，优先评估完整备份与恢复。
-3. 启动网页端时，优先验证跨周期复盘、多维筛选或对账等大屏场景。
-4. 确认跨端共享账本需求后，再定共享契约、同步策略、仓库边界和联调测试。
+安卓是主端，网页是辅助端。本地备份恢复和安卓 CI 已纳入 0.3.3。跨端实施从 [README 文档索引](../README.md)进入。
 
 ## 验证命令
 

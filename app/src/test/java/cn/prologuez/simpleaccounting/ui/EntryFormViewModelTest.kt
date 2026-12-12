@@ -1,5 +1,7 @@
 package cn.prologuez.simpleaccounting.ui
 
+import androidx.lifecycle.SavedStateHandle
+
 import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.repository.EntryFormSaver
 import cn.prologuez.simpleaccounting.domain.EntryType
@@ -39,12 +41,16 @@ class EntryFormViewModelTest {
     private val ledger = InMemoryLedger(now = { nowMillis })
     private val catalog = CategoryCatalog(ledger.categories, InMemoryLastUsedCategoryStore())
 
-    private fun entryFormViewModel(saver: EntryFormSaver = ledger.entryFormSaver) = EntryFormViewModel(
+    private fun entryFormViewModel(
+        saver: EntryFormSaver = ledger.entryFormSaver,
+        savedState: SavedStateHandle = SavedStateHandle(),
+    ) = EntryFormViewModel(
         entryRepository = ledger.entries,
         categoryCatalog = catalog,
         tagRepository = ledger.tags,
         entryFormSaver = saver,
         today = { today },
+        savedState = savedState,
     )
 
     @Test
@@ -59,6 +65,48 @@ class EntryFormViewModelTest {
         assertTrue(selectedName in listOf("吃饭", "娱乐", "交通", "生活", "其它"))
         assertEquals(today, state.date)
         assertEquals("", state.amountInput)
+    }
+
+    @Test
+    fun `从保存状态重新创建表单可继续编辑未提交草稿`() = runBlocking {
+        val savedState = SavedStateHandle()
+        val tagId = ledger.tags.add("差旅")
+        val first = entryFormViewModel(savedState = savedState)
+        first.open(null)
+        awaitState(first) { !it.isLoading }
+        first.onKey(KeypadKey.SEVEN)
+        first.onNoteChange("尚未提交")
+        first.onDateChange(today.minusDays(1))
+        first.onTagToggle(tagId)
+        first.onOneTimeExpenseChange(true)
+
+        val recreated = entryFormViewModel(savedState = savedState)
+        recreated.restore(null, today)
+        val draft = awaitState(recreated) { !it.isLoading }
+        assertEquals("7", draft.amountInput)
+        assertEquals("尚未提交", draft.note)
+        assertEquals(today.minusDays(1), draft.date)
+        assertEquals(setOf(tagId), draft.selectedTagIds)
+        assertTrue(draft.isOneTimeExpense)
+        assertTrue(ledger.entries.getAll().isEmpty())
+
+        recreated.close()
+        val reopened = entryFormViewModel(savedState = savedState)
+        reopened.restore(null, today)
+        assertEquals("", awaitState(reopened) { !it.isLoading }.amountInput)
+    }
+
+    @Test
+    fun `将来日期无法录入，既有将来账目可打开后纠正`() = runBlocking {
+        val future = today.plusDays(1)
+        val category = requireNotNull(catalog.defaultCategoryId(EntryType.EXPENSE))
+        val id = ledger.entries.add(EntryType.EXPENSE, 100L, category, future)
+        val form = opened(id)
+        assertFalse(form.state.value.canSave)
+        form.onToday()
+        form.onDateChange(future)
+        assertEquals(today, form.state.value.date)
+        assertTrue(form.state.value.canSave)
     }
 
     @Test
