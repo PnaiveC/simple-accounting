@@ -35,6 +35,8 @@ fun AmountKeypad(
     modifier: Modifier = Modifier,
     keyHeight: Dp = KEYPAD_KEY_HEIGHT,
     innerModifier: Modifier = Modifier,
+    onSave: (() -> Unit)? = null,
+    canSave: Boolean = false,
 ) {
     val rows = listOf(
         listOf(KeypadKey.ONE, KeypadKey.TWO, KeypadKey.THREE),
@@ -58,7 +60,9 @@ fun AmountKeypad(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(keyHeight.scaled())
+                                .padding(3.dp)
                                 .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surface)
                                 .clickable { onKey(key) },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -69,6 +73,12 @@ fun AmountKeypad(
                             )
                         }
                     }
+                }
+            }
+            if (onSave != null) {
+                androidx.compose.material3.Button(onClick = onSave, enabled = canSave,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp)) {
+                    Text("保存")
                 }
             }
         }

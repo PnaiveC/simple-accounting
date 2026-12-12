@@ -31,7 +31,7 @@ private enum class CategoryGlyph {
 }
 
 /**
- * 分类图标：浅灰圆角方块 + 细线图形。
+ * 分类图标：浅色圆形 + 细线图形。
  *
  * 图形是代码画的细线（不引额外图标库），统一用次要文字色，金额才是视觉焦点。
  */
@@ -46,8 +46,14 @@ fun CategoryIcon(
     Box(
         modifier = modifier
             .size(ICON_BOX.scaled())
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+            .clip(RoundedCornerShape(50))
+            .background(when (glyph) {
+                CategoryGlyph.MEAL -> Color(0xFF8DC851)
+                CategoryGlyph.TRANSPORT -> Color(0xFF74A9E9)
+                CategoryGlyph.FUN -> Color(0xFFBB8CE4)
+                CategoryGlyph.LIFE -> Color(0xFFEDAC6C)
+                CategoryGlyph.OTHER -> MaterialTheme.colorScheme.secondary
+            }.copy(alpha = 0.19f)),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(GLYPH_SIZE.scaled())) {
@@ -129,7 +135,7 @@ private fun DrawScope.drawGlyph(glyph: CategoryGlyph, color: Color) {
             )
             val flag = Path().apply {
                 moveTo(side * 0.47f, side * 0.20f)
-                quadraticBezierTo(side * 0.82f, side * 0.26f, side * 0.72f, side * 0.48f)
+                quadraticTo(side * 0.82f, side * 0.26f, side * 0.72f, side * 0.48f)
             }
             drawPath(path = flag, color = color, style = stroke)
         }

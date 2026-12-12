@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -51,14 +50,13 @@ import cn.prologuez.simpleaccounting.ui.theme.scaled
 import cn.prologuez.simpleaccounting.ui.theme.tabularFigures
 
 /**
- * 首页底部预算栏（v1.1 的第一项功能）。
+ * 预算页月度额度编辑入口。
  *
  * 两种状态：
  * 未设置时提供预算编辑入口，已设置时展示总额、使用率和预算状态。
  *
  * 阈值配色（plan.md 预算栏「颜色阈值逻辑」）：剩余 >25% 主色，≤25% 橙字黄条，
  * 超支深橙。颜色只作辅助，百分比与剩余金额都是文字，色觉障碍用户也读得出来。
- * 底部加 `navigationBarsPadding()`，手势导航条不会盖住这一栏。
  */
 @Composable
 fun BudgetBar(
@@ -78,14 +76,7 @@ fun BudgetBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(
-                    start = 16.dp.scaled(),
-                    // 给右下角悬浮按钮留出通道，预算栏内容不钻到它下面
-                    end = FAB_LANE_WIDTH.scaled(),
-                    top = 10.dp.scaled(),
-                    bottom = 10.dp.scaled(),
-                ),
+                .padding(vertical = 12.dp),
         ) {
             if (budgetCents > 0L) {
                 BudgetSummary(
@@ -350,9 +341,6 @@ private fun Modifier.dashedBorder(
         ),
     )
 }
-
-/** 右下角悬浮按钮的通道宽度，与首页预留区保持一致。 */
-private val FAB_LANE_WIDTH = 88.dp
 
 private val PROGRESS_HEIGHT = 8.dp
 

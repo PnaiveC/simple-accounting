@@ -1,0 +1,147 @@
+package cn.prologuez.simpleaccounting.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import cn.prologuez.simpleaccounting.domain.Money
+import cn.prologuez.simpleaccounting.domain.MonthTotals
+import cn.prologuez.simpleaccounting.domain.budgetUsedFraction
+import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
+import cn.prologuez.simpleaccounting.ui.theme.tabularFigures
+
+internal enum class LedgerTab(val label: String) {
+    BOOK("账本"), BUDGET("预算"), REVIEW("复盘"), PROFILE("我的")
+}
+
+@Composable
+internal fun LedgerNavigation(current: LedgerTab, select: (LedgerTab) -> Unit, add: () -> Unit) {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        LedgerTab.entries.forEach { tab ->
+            if (tab == LedgerTab.REVIEW) {
+                FilledIconButton(add, Modifier.size(52.dp).semantics { contentDescription = "记一笔" }) {
+                    Text("＋", style = MaterialTheme.typography.headlineMedium)
+                }
+            }
+            val active = tab == current
+            val tint = if (active) MaterialTheme.colorScheme.primary else LocalAppColors.current.secondaryText
+            Column(
+                Modifier.weight(1f).heightIn(min = 48.dp).selectable(active, role = Role.Tab) { select(tab) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Canvas(Modifier.size(22.dp)) {
+                    val w = size.width
+                    val stroke = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round)
+                    fun line(x: Float, y: Float, a: Float, b: Float) =
+                        drawLine(tint, Offset(x*w, y*w), Offset(a*w, b*w), stroke.width, StrokeCap.Round)
+                    when (tab) {
+                        LedgerTab.BOOK -> {
+                            drawRoundRect(tint, Offset(.16f*w,.1f*w), Size(.68f*w,.8f*w),
+                                androidx.compose.ui.geometry.CornerRadius(.09f*w), style = stroke)
+                            line(.19f,.68f,.82f,.68f)
+                            line(.36f,.32f,.62f,.32f)
+                        }
+                        LedgerTab.BUDGET -> {
+                            line(.2f,.85f,.2f,.56f)
+                            line(.5f,.85f,.5f,.15f)
+                            line(.8f,.85f,.8f,.34f)
+                        }
+                        LedgerTab.REVIEW -> {
+                            line(.08f,.8f,.4f,.44f)
+                            line(.4f,.44f,.62f,.58f)
+                            line(.62f,.58f,.92f,.17f)
+                        }
+                        LedgerTab.PROFILE -> {
+                            drawCircle(tint, .19f*w, Offset(.5f*w,.28f*w), style = stroke)
+                            drawArc(tint, 180f, 180f, false, Offset(.14f*w,.59f*w), Size(.72f*w,.64f*w), style = stroke)
+                        }
+                    }
+                }
+                Text(tab.label, color = tint, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+internal fun MonthTotals.balanceLabel() =
+    (if (balanceCents < 0) "−" else "") + Money.formatCents(balanceCents)
+
+@Composable
+internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val spent = state.totals.expenseCents
+    val remaining = state.budgetCents - spent
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        .background(colors.primaryContainer).clickable(onClick = openBudget).padding(16.dp)) {
+        Text("${state.month.monthValue} 月支出", style = MaterialTheme.typography.labelLarge)
+        Text("¥${Money.formatCents(spent)}", style = MaterialTheme.typography.headlineLarge.tabularFigures(),
+            fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("收入  ${state.totals.incomeText()}  ", color = LocalAppColors.current.income)
+            Text("结余  ${state.totals.balanceLabel()}")
+        }
+        Spacer(Modifier.height(14.dp))
+        if (state.hasBudget) {
+            LinearProgressIndicator(
+                progress = { budgetUsedFraction(state.budgetCents, spent) },
+                modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                color = if (remaining < 0) LocalAppColors.current.budgetOverspent else colors.primary,
+                trackColor = colors.onPrimaryContainer.copy(alpha = .12f),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        Text(if (state.hasBudget) "${budgetStatusText(remaining)}  ›" else "＋ 设置预算",
+            color = if (state.hasBudget && remaining < 0) LocalAppColors.current.budgetOverspent else colors.primary,
+            style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+internal fun BudgetGauge(state: HomeUiState) {
+    val spent = state.totals.expenseCents
+    val remaining = state.budgetCents - spent
+    val tint = if (remaining < 0) LocalAppColors.current.budgetOverspent else MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (state.hasBudget) {
+            Box(contentAlignment = Alignment.BottomCenter) {
+                Canvas(Modifier.widthIn(max = 268.dp).fillMaxWidth().aspectRatio(2f)) {
+                    val stroke = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
+                    val diameter = size.width - stroke.width
+                    fun arc(fraction: Float, color: androidx.compose.ui.graphics.Color) =
+                        drawArc(color, 180f, 180f * fraction, false,
+                            Offset(stroke.width / 2, stroke.width / 2), Size(diameter, diameter), style = stroke)
+                    arc(1f, track)
+                    if (spent > 0) arc(budgetUsedFraction(state.budgetCents, spent), tint)
+                }
+                Text(if (remaining < 0) "已超支" else "预算剩余", color = tint)
+            }
+            Text("¥${Money.formatCents(remaining)}", color = tint,
+                style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            Text("总预算  ¥${Money.formatCents(state.budgetCents)}")
+        }
+        Text("累计支出  ¥${Money.formatCents(spent)}", Modifier.padding(vertical = 12.dp),
+            color = LocalAppColors.current.secondaryText)
+    }
+}

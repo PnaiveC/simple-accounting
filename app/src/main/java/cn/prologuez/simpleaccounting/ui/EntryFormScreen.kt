@@ -131,6 +131,7 @@ private fun EntryFormContent(
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
     var showCategoryManager by remember { mutableStateOf(false) }
+    var showTags by remember { mutableStateOf(false) }
     var showTagManager by remember { mutableStateOf(false) }
     val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
@@ -142,6 +143,7 @@ private fun EntryFormContent(
             FormTopBar(
                 title = if (state.isEditing) "编辑账目" else "记一笔",
                 canSave = state.canSave,
+                showSave = isImeVisible,
                 onClose = onClose,
                 onSave = onSave,
             )
@@ -167,22 +169,6 @@ private fun EntryFormContent(
                     onCategorySelect = onCategorySelect,
                     onManageClick = { showCategoryManager = true },
                 )
-                TagSection(
-                    state = state,
-                    onTagToggle = onTagToggle,
-                    onManageClick = { showTagManager = true },
-                )
-                if (state.type == EntryType.EXPENSE && !state.isLoading) {
-                    FilterChip(
-                        selected = state.isOneTimeExpense,
-                        onClick = { onOneTimeExpenseChange(!state.isOneTimeExpense) },
-                        label = { Text("一次性支出") },
-                        enabled = !state.isSaving,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-
-                SectionLabel(text = "描述", modifier = Modifier.padding(top = 16.dp.scaled()))
                 OutlinedTextField(
                     value = state.note,
                     onValueChange = onNoteChange,
@@ -190,20 +176,29 @@ private fun EntryFormContent(
                         .fillMaxWidth()
                         .padding(top = 8.dp.scaled()),
                     singleLine = false,
-                    minLines = 2,
-                    // placeholder = { Text("这笔钱做了什么/打算做什么呢...") },
+                    placeholder = { Text("备注") },
                 )
 
-                SectionLabel(text = "日期", modifier = Modifier.padding(top = 16.dp.scaled()))
                 if (state.date > state.today) {
                     Text("未来日期的旧账目暂不计入汇总，请修正日期", color = MaterialTheme.colorScheme.error)
                 }
-                Row(
-                    modifier = Modifier.padding(top = 8.dp.scaled()),
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
+                    modifier = Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedButton(onClick = { showDatePicker = true }) {
-                        Text(text = formatFullDateLabel(state.date))
+                        Text(if (state.date == state.today) "今天" else formatFullDateLabel(state.date))
+                    }
+                    OutlinedButton(onClick = { showTags = true }) {
+                        Text(if (state.selectedTagIds.isEmpty()) "标签" else "标签 · ${state.selectedTagIds.size}")
+                    }
+                    if (state.type == EntryType.EXPENSE && !state.isLoading) {
+                        FilterChip(
+                            selected = state.isOneTimeExpense,
+                            onClick = { onOneTimeExpenseChange(!state.isOneTimeExpense) },
+                            label = { Text("一次性支出") },
+                            enabled = !state.isSaving,
+                        )
                     }
                     // 看历史月份记账时日期会落在那个月，用「切回今天」一键切回
                     if (state.date != state.today) {
@@ -212,6 +207,10 @@ private fun EntryFormContent(
                     }
                 }
 
+                if (state.selectedTagIds.isNotEmpty()) {
+                    Text(state.tags.filter { it.id in state.selectedTagIds }.joinToString(" · ") { it.displayName },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
                 if (state.isEditing && state.createdAtMillis != null) {
                     HorizontalDivider(modifier = Modifier.padding(top = 20.dp.scaled()))
                     Spacer(modifier = Modifier.height(12.dp.scaled()))
@@ -231,8 +230,11 @@ private fun EntryFormContent(
             // 表单固定在底部，需要避让手势导航条
             if (!isImeVisible) {
                 AmountKeypad(
+                    keyHeight = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 500) 38.dp else 52.dp,
                     onKey = onKey,
                     innerModifier = Modifier.navigationBarsPadding(),
+                    onSave = onSave,
+                    canSave = state.canSave,
                 )
             }
         }
@@ -263,6 +265,17 @@ private fun EntryFormContent(
         )
     }
 
+    if (showTags && !showTagManager) {
+        AlertDialog(
+            onDismissRequest = { showTags = false },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TagSection(state, onTagToggle) { showTagManager = true }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTags = false }) { Text("完成") } },
+        )
+    }
     if (showTagManager) {
         TagManagerDialog(
             tags = state.tags.filterNot { it.isArchived },
@@ -283,6 +296,7 @@ private fun EntryFormContent(
  */
 @Composable
 private fun FormTopBar(
+    showSave: Boolean,
     title: String,
     canSave: Boolean,
     onClose: () -> Unit,
@@ -306,7 +320,7 @@ private fun FormTopBar(
             ) {
                 Text("取消", color = LocalAppColors.current.secondaryText)
             }
-            TextButton(
+            if (showSave) TextButton(
                 onClick = onSave,
                 enabled = canSave,
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -335,6 +349,7 @@ private fun AmountSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 16.dp.scaled()),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.Bottom,
         ) {
             Text(
@@ -412,7 +427,7 @@ private fun TypeSegment(
         modifier = modifier
             .height(40.dp.scaled())
             .clip(RoundedCornerShape(10.dp))
-            .background(if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
+            .background(if (isSelected) selectedColor else Color.Transparent)
             .clickable { onTypeChange(value) },
         contentAlignment = Alignment.Center,
     ) {
@@ -420,7 +435,7 @@ private fun TypeSegment(
             text = label,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isSelected) selectedColor else appColors.secondaryText,
+            color = if (isSelected) MaterialTheme.colorScheme.surface else appColors.secondaryText,
         )
     }
 }
@@ -440,51 +455,28 @@ private fun CategorySection(
             SectionLabel(text = "分类", modifier = Modifier.weight(1f))
             TextButton(onClick = onManageClick) { Text("管理") }
         }
-        // FlowRow 而不是横向滚动：系统字体放大时标签换行显示，
-        // 不会出现「其它」被右边缘裁掉、又看不出可以横向滑的情况
         FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp.scaled()),
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = 4,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp.scaled()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             state.categories.forEach { option ->
-                CategoryChip(
-                    option = option,
-                    selected = option.id == state.selectedCategoryId,
-                    onClick = { onCategorySelect(option.id) },
-                )
+                val selected = option.id == state.selectedCategoryId
+                val shape = RoundedCornerShape(14.dp)
+                val colors = MaterialTheme.colorScheme
+                Column(
+                    Modifier.fillMaxWidth(.23f).clip(shape)
+                        .background(if (selected) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .5f))
+                        .border(1.dp, if (selected) colors.primary else Color.Transparent, shape)
+                        .clickable { onCategorySelect(option.id) }.padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CategoryIcon(option.name)
+                    Text(option.displayName, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun CategoryChip(
-    option: CategoryOption,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .height(36.dp.scaled())
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-            .border(
-                width = 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(18.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp.scaled()),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = option.displayName,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        )
     }
 }
 

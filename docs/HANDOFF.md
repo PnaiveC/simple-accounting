@@ -1,8 +1,10 @@
 # simple-accounting 交接文档
 
-> 更新于 2026-12-02。端侧分工见 [项目基线](PROJECT-BASELINE.md#产品定位与端侧分工)，安卓规则与模拟器验收见 [安卓体验与稳定性](ANDROID-STABILIZATION-DRAFT.md)。
+> 更新于 2026-12-12。端侧分工见 [项目基线](PROJECT-BASELINE.md#产品定位与端侧分工)，安卓规则与模拟器验收见 [安卓体验与稳定性](ANDROID-STABILIZATION-DRAFT.md)。
 
 ## 当前状态
+
+- [路线图](ROADMAP.md)记录「预算管理 + 消费觉察」的优先级与版本边界。界面调整独立于预算计算。底栏切换账本、预算、复盘、我的，加号打开记账，标签在表单弹窗选择。
 
 - 构建版本 `versionCode 7 / versionName 0.3.3`，包名 `cn.prologuez.simpleaccounting`。
 - 应用已是可运行的本地安卓记账工具：月度账目、快速录入/编辑/删除、预算与觉察、分类、标签、月/年报表、主题和 CSV 导出均已接入入口。
@@ -21,12 +23,12 @@
 | 能力 | 入口与链路 |
 | --- | --- |
 | 首页月度视图 | `MainActivity` → `HomeScreen` → `HomeViewModel` → `MonthOverview` |
-| 新增/编辑 | 首页 FAB/行点击 → `EntryFormViewModel` → `RoomEntryFormSaver` 事务 |
+| 新增/编辑 | 底栏加号/行点击 → `EntryFormViewModel` → `RoomEntryFormSaver` 事务 |
 | 删除 | 左滑/长按多选 → `MonthListInteraction` → `HomeViewModel.deleteEntries` |
 | 预算/觉察 | `HomeViewModel` 合并两月预算和账目 → `BudgetBar` / `SpendingInsightRow` |
 | 分类/标签 | 表单内管理 → `CategoryCatalog` / `TagRepository` |
-| 月/年报表 | 顶栏报表入口 → `ReportViewModel` → `buildReport` → `ReportScreen` |
-| 设置/导出/备份 | 设置抽屉 → `SettingsViewModel` + `CsvExporter` / `LedgerBackup` |
+| 月/年报表 | 底栏复盘 → `ReportViewModel` → `buildReport` → `ReportScreen` |
+| 设置/导出/备份 | 我的 → `SettingsViewModel` + `CsvExporter` / `LedgerBackup` |
 
 ## 数据与关键约束
 

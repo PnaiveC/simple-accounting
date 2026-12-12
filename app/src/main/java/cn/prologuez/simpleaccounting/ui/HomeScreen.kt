@@ -7,12 +7,14 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.key
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,7 +31,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,23 +43,17 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -67,20 +62,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -123,7 +114,7 @@ private const val FORM_NEW_ENTRY = 0L
  * - 左滑一条 -> 右侧露出「编辑」（黄）/「删除」（红）
  * - 长按一条 -> 进入多选态，行右侧出现选择按钮，页面下方出现删除操作条
  *
- * 设置入口（齿轮 -> T7）打开侧边设置面板：主题三态与 CSV 导出（T8）。
+ * 右滑账目或点击底栏「我的」进入数据与主题设置。
  */
 @Composable
 fun HomeScreen(modifier: Modifier = Modifier) {
@@ -183,12 +174,11 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     )
     val themeMode by settingsViewModel.themeMode.collectAsState()
     val scope = rememberCoroutineScope()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var tab by rememberSaveable { mutableStateOf(LedgerTab.BOOK) }
 
     // 表单入口是导航，不属于月度列表交互，留在这里
     var formEntryId by rememberSaveable { mutableLongStateOf(FORM_CLOSED) }
     var isExporting by remember { mutableStateOf(false) }
-    var showReport by rememberSaveable { mutableStateOf(false) }
     var pendingRestore by rememberSaveable { mutableStateOf<String?>(null) }
     var backupOperation by remember { mutableStateOf<String?>(null) }
 
@@ -261,9 +251,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
                 formEntryId = effect.id
             }
 
-            MonthListEffect.OpenSettings -> scope.launch {
-                if (drawerState.currentValue != DrawerValue.Open) drawerState.open()
-            }
+            MonthListEffect.OpenSettings -> tab = LedgerTab.PROFILE
 
             is MonthListEffect.DeleteEntries -> viewModel.deleteEntries(effect.ids.toList())
 
@@ -289,11 +277,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         return
     }
 
-    if (showReport) {
-        ReportScreen(asOfDate = state.asOfDate, onClose = { showReport = false })
-        return
-    }
-
+    BackHandler(enabled = tab != LedgerTab.BOOK) { tab = LedgerTab.BOOK }
     if (listState.isSelectionMode) {
         BackHandler { dispatch(MonthListAction.SelectionCancelled) }
     }
@@ -303,7 +287,8 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         listState = listState,
         themeMode = themeMode,
         isExporting = isExporting,
-        drawerState = drawerState,
+        tab = tab,
+        onTab = { tab = it },
         onAction = { dispatch(it) },
         onBudgetSave = viewModel::setBudget,
         onBudgetClear = viewModel::clearBudget,
@@ -342,7 +327,6 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             )
             formEntryId = FORM_NEW_ENTRY
         },
-        onReportClick = { showReport = true },
         onMonthSelect = { month ->
             viewModel.showMonth(month)
             dispatch(MonthListAction.MonthChanged)
@@ -358,7 +342,8 @@ private fun HomeContent(
     listState: MonthListState,
     themeMode: ThemeMode,
     isExporting: Boolean,
-    drawerState: DrawerState,
+    tab: LedgerTab,
+    onTab: (LedgerTab) -> Unit,
     onAction: (MonthListAction) -> Unit,
     onBudgetSave: (Long) -> Unit,
     onBudgetClear: () -> Unit,
@@ -368,114 +353,74 @@ private fun HomeContent(
     onBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
     onAddClick: () -> Unit,
-    onReportClick: () -> Unit,
     onMonthSelect: (YearMonth) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val selectionMode = listState.isSelectionMode
     var showMonthPicker by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    fun navigate(next: LedgerTab) {
+        onAction(MonthListAction.Dismissed)
+        onTab(next)
+    }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.width(SETTINGS_DRAWER_WIDTH)) {
-                SettingsPanel(
-                    themeMode = themeMode,
-                    isExporting = isExporting,
-                    onThemeModeSelect = onThemeModeSelect,
-                    onExportCsv = onExportCsv,
-                    onBackup = onBackup,
-                    onRestoreBackup = onRestoreBackup,
-                )
-            }
-        },
-    ) {
-        Scaffold(
-            modifier = modifier.fillMaxSize(),
-            topBar = {
-                HomeTopBar(
-                    month = formatMonthLabel(state.month),
-                    onMonthClick = { showMonthPicker = true },
-                    onPreviousMonth = { onMonthSelect(state.month.minusMonths(1)) },
-                    onNextMonth = { onMonthSelect(state.month.plusMonths(1)) },
-                    onBackgroundTap = { onAction(MonthListAction.Dismissed) },
-                    onReportClick = onReportClick,
-                    onSettingsClick = {
-                        scope.launch {
-                            if (drawerState.currentValue == DrawerValue.Open) {
-                                drawerState.close()
-                            } else {
-                                drawerState.open()
+    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            Box(Modifier.weight(1f)) {
+                when (tab) {
+                    LedgerTab.PROFILE -> SettingsPanel(
+                        themeMode, isExporting, onThemeModeSelect, onExportCsv, onBackup, onRestoreBackup,
+                    )
+                    LedgerTab.REVIEW -> ReportScreen(
+                        asOfDate = state.asOfDate,
+                        onClose = { navigate(LedgerTab.BOOK) },
+                        ledger = state,
+                    )
+                    else -> Column {
+                        HomeTopBar(
+                            month = state.month,
+                            budget = tab == LedgerTab.BUDGET,
+                            onMonthClick = { showMonthPicker = true },
+                            onPreviousMonth = { onMonthSelect(state.month.minusMonths(1)) },
+                            onNextMonth = { onMonthSelect(state.month.plusMonths(1)) },
+                        )
+                        when {
+                            state.isLoading -> LoadingSkeleton()
+                            tab == LedgerTab.BUDGET -> key(state.month) {
+                                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                                    BudgetGauge(state)
+                                    BudgetBar(
+                                        monthLabel = formatMonthLabel(state.month),
+                                        budgetCents = state.budgetCents,
+                                        spentCents = state.totals.expenseCents,
+                                        previousBudgetCents = state.previousBudgetCents,
+                                        onSaveBudget = onBudgetSave,
+                                        onClearBudget = onBudgetClear,
+                                        onUsePreviousBudget = onBudgetUsePrevious,
+                                    )
+                                    state.visibleInsight?.let { SpendingInsightRow(it, state.month) }
+                                }
+                            }
+                            else -> key(state.month) {
+                                EntryList(
+                                    state = state,
+                                    selectedIds = listState.selectedIds,
+                                    openedRowId = listState.openedRowId,
+                                    onAction = onAction,
+                                    openBudget = { navigate(LedgerTab.BUDGET) },
+                                )
                             }
                         }
-                    },
+                    }
+                }
+            }
+            if (selectionMode) {
+                SelectionActionBar(
+                    count = listState.selectedIds.size,
+                    onDelete = { onAction(MonthListAction.SelectionDeleteRequested) },
+                    onCancel = { onAction(MonthListAction.SelectionCancelled) },
                 )
-            },
-            floatingActionButton = {
-                // 多选态下不需要「记一笔」，先藏起来，避免和下方删除操作条抢注意力
-                if (!selectionMode) {
-                    FloatingActionButton(onClick = onAddClick) {
-                        Text(text = "＋", style = MaterialTheme.typography.headlineSmall)
-                    }
-                }
-            },
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                MonthSummary(totals = state.totals)
-                state.visibleInsight?.let { insight ->
-                    SpendingInsightRow(insight = insight, month = state.month)
-                }
-                HorizontalDivider(modifier = Modifier.padding(top = 12.dp.scaled()))
-
-                // 中间区域吃掉剩余高度：底部预留区 / 删除操作条因此始终贴底
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        // 金额离屏幕右边缘统一留 20dp，左边 16dp
-                        .padding(start = 16.dp, end = 20.dp)
-                        // 点列表空白处（或内容区其它地方）收回展开的那一行
-                        .pointerInput(Unit) {
-                            detectTapGestures { onAction(MonthListAction.Dismissed) }
-                        },
-                ) {
-                    when {
-                        state.isLoading -> LoadingSkeleton()
-                        state.isEmpty -> EmptyHint(monthLabel = formatMonthLabel(state.month))
-                        else -> {
-                            EntryList(
-                                rows = state.rows,
-                                today = state.asOfDate,
-                                selectedIds = listState.selectedIds,
-                                openedRowId = listState.openedRowId,
-                                onAction = onAction,
-                            )
-                        }
-                    }
-                }
-
-                if (selectionMode) {
-                    SelectionActionBar(
-                        count = listState.selectedIds.size,
-                        onDelete = { onAction(MonthListAction.SelectionDeleteRequested) },
-                        onCancel = { onAction(MonthListAction.SelectionCancelled) },
-                    )
-                } else {
-                    BudgetBar(
-                        monthLabel = formatMonthLabel(state.month),
-                        budgetCents = state.budgetCents,
-                        spentCents = state.totals.expenseCents,
-                        previousBudgetCents = state.previousBudgetCents,
-                        onSaveBudget = onBudgetSave,
-                        onClearBudget = onBudgetClear,
-                        onUsePreviousBudget = onBudgetUsePrevious,
-                    )
-                }
+            } else {
+                LedgerNavigation(tab, ::navigate, onAddClick)
             }
         }
     }
@@ -507,125 +452,22 @@ private fun HomeContent(
 }
 
 @Composable
-private fun ReportEntryGlyph(color: Color) {
-    Canvas(modifier = Modifier.size(22.dp.scaled())) {
-        val barWidth = size.width * 0.18f
-        val gap = size.width * 0.14f
-        val baseline = size.height * 0.84f
-        listOf(0.42f, 0.70f, 0.54f).forEachIndexed { index, heightFraction ->
-            val height = size.height * heightFraction
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(
-                    x = barWidth + index * (barWidth + gap),
-                    y = baseline - height,
-                ),
-                size = Size(barWidth, height),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f),
-            )
-        }
-        drawLine(
-            color = color,
-            start = Offset(0f, baseline),
-            end = Offset(size.width, baseline),
-            strokeWidth = 2.dp.toPx(),
-        )
-    }
-}
-
-/**
- * 顶部栏：月份胶囊居中，两侧是上 / 下月快捷箭头，设置固定在左侧。
- *
- * 用 statusBarsPadding() 避让系统状态栏，否则顶栏内容会与状态栏（时间、电量）重叠。
- */
-@Composable
 private fun HomeTopBar(
-    month: String,
+    month: YearMonth,
+    budget: Boolean,
     onMonthClick: () -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
-    onBackgroundTap: () -> Unit,
-    onReportClick: () -> Unit,
-    onSettingsClick: () -> Unit,
 ) {
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(56.dp.scaled())
-                // 顶栏空白处也算「列表以外」：点一下收回展开的行
-                .pointerInput(Unit) {
-                    detectTapGestures { onBackgroundTap() }
-                }
-                // 标题区不参与抽屉的横拖：右滑在这里不该打开设置（内容区照旧由行上的判定负责）
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures { change, _ -> change.consume() }
-                },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clickable(
-                        onClickLabel = "设置",
-                        role = Role.Button,
-                        onClick = onSettingsClick,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = "⩸", style = MaterialTheme.typography.titleLarge)
-            }
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MonthStepButton(label = "‹", description = "上个月", onClick = onPreviousMonth)
-                // 月份整体是胶囊按钮，点开是年份 + 月份选择器
-                Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                        .clickable(
-                            onClickLabel = "选择月份",
-                            role = Role.Button,
-                            onClick = onMonthClick,
-                        )
-                        .padding(horizontal = 8.dp, vertical = 8.dp.scaled()),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = month,
-                        style = MaterialTheme.typography.titleMedium.tabularFigures(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp.scaled()))
-                    Text(
-                        text = "▾",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = LocalAppColors.current.secondaryText,
-                    )
-                }
-                MonthStepButton(label = "›", description = "下个月", onClick = onNextMonth)
-            }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clickable(
-                        onClickLabel = "统计报表",
-                        role = Role.Button,
-                        onClick = onReportClick,
-                    )
-                    .semantics { contentDescription = "统计报表" },
-                contentAlignment = Alignment.Center,
-            ) {
-                ReportEntryGlyph(color = MaterialTheme.colorScheme.onSurface)
-            }
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clickable(onClickLabel = "选择月份", onClick = onMonthClick)) {
+            Text(month.year.toString(), style = MaterialTheme.typography.labelMedium)
+            Text("${month.monthValue}月${if (budget) "预算" else ""} ▾",
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
-        HorizontalDivider()
+        MonthStepButton(label = "‹", description = "上个月", onClick = onPreviousMonth)
+        MonthStepButton(label = "›", description = "下个月", onClick = onNextMonth)
     }
 }
 
@@ -655,60 +497,18 @@ private fun MonthStepButton(
     }
 }
 
-/**
- * 月度收支合计：收入、支出各占一行（不并排）。
- */
-@Composable
-private fun MonthSummary(totals: MonthTotals) {
-    val appColors = LocalAppColors.current
-    Column(
-        modifier = Modifier.padding(
-            start = 24.dp,
-            end = 24.dp,
-            top = 10.dp.scaled(),
-            bottom = 6.dp.scaled(),
-        ),
-    ) {
-        SummaryLine(label = "收入", value = totals.incomeText(), color = appColors.income)
-        SummaryLine(label = "支出", value = totals.expenseText(), color = appColors.expense)
-    }
-}
-
-@Composable
-private fun SummaryLine(
-    label: String,
-    value: String,
-    color: Color,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = 1.dp.scaled()),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = LocalAppColors.current.secondaryText,
-        )
-        Spacer(modifier = Modifier.width(10.dp.scaled()))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyLarge.tabularFigures(),
-            fontWeight = FontWeight.Medium,
-            color = color,
-        )
-    }
-}
-
 @Composable
 private fun EntryList(
-    rows: List<EntryRow>,
-    today: LocalDate,
+    state: HomeUiState,
+    openBudget: () -> Unit,
     selectedIds: Set<Long>,
     openedRowId: Long,
     onAction: (MonthListAction) -> Unit,
 ) {
+    val rows = state.rows
+    val today = state.asOfDate
     val selectionMode = selectedIds.isNotEmpty()
-    // 同一天只显示一次日期：分组标题写日期，组内条目的日期列留空但保持对齐
+    // 同一天只显示一次日期：分组标题写日期，组内从分类图标开始
     val groups = remember(rows) { groupEntriesByDate(rows) }
     val listState = rememberLazyListState()
 
@@ -720,8 +520,15 @@ private fun EntryList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 10.dp.scaled()),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
     ) {
+        if (!selectionMode) {
+            item(key = "summary") {
+                LedgerSummary(state, openBudget)
+                state.visibleInsight?.let { SpendingInsightRow(it, state.month) }
+            }
+        }
+        if (state.isEmpty) item { EmptyHint(monthLabel = formatMonthLabel(state.month)) }
         groups.forEach { group ->
             item(key = "date-${group.date}") {
                 val label = formatDateHeaderLabel(group.date, today)
@@ -753,8 +560,8 @@ private fun EntryList(
 private fun DateGroupHeader(label: String) {
     Text(
         text = label,
-        style = MaterialTheme.typography.labelLarge.tabularFigures(),
-        color = LocalAppColors.current.secondaryText,
+        style = MaterialTheme.typography.titleSmall.tabularFigures(),
+        fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 12.dp.scaled(), bottom = 2.dp.scaled()),
@@ -887,8 +694,6 @@ private fun EntryRowItem(
                     .padding(vertical = 12.dp.scaled()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 分组标题已经显示日期，这里留出同样的宽度保证分类对齐
-                Spacer(modifier = Modifier.width(DATE_COLUMN_WIDTH.scaled()))
                 CategoryIcon(categoryName = row.categoryName)
                 Spacer(modifier = Modifier.width(10.dp.scaled()))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1180,7 +985,7 @@ private fun MonthCell(
 }
 
 /**
- * 侧边设置面板（T7/T8）：v1 只放主题三态与 CSV 导出。
+ * 我的：主题、导出和备份恢复。
  */
 @Composable
 private fun SettingsPanel(
@@ -1197,7 +1002,7 @@ private fun SettingsPanel(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp.scaled(), vertical = 20.dp.scaled()),
     ) {
-        Text(text = "设置", style = MaterialTheme.typography.headlineSmall)
+        Text(text = "我的", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(24.dp.scaled()))
         Text(
             text = "主题",
@@ -1291,7 +1096,7 @@ private fun ThemeModeOption(
 @Composable
 private fun EmptyHint(monthLabel: String) {
     Text(
-        text = "$monthLabel 还没有账目，点右下角「＋」记一笔",
+        text = "$monthLabel 还没有账目，点底部「＋」记一笔",
         style = MaterialTheme.typography.bodyMedium,
         color = LocalAppColors.current.secondaryText,
         modifier = Modifier.padding(top = 24.dp.scaled()),
@@ -1365,14 +1170,8 @@ private fun EntryType.amountColor(appColors: AppColors): Color = when (this) {
     EntryType.EXPENSE -> appColors.expense
 }
 
-/** 侧边设置面板宽度。 */
-private val SETTINGS_DRAWER_WIDTH = 300.dp
-
 /** 左滑露出的删除按钮宽度：只放一个按钮，做窄一点，避免一整块大红影响观感。 */
 private val ACTION_WIDTH = 56.dp
-
-/** 日期列宽度：日期移到分组标题后，组内条目用这个宽度占位，保证分类左对齐。 */
-private val DATE_COLUMN_WIDTH = 52.dp
 
 /** 内容区从原位右滑打开设置的触发距离（标题区不参与）。 */
 private val RIGHT_SWIPE_THRESHOLD = 72.dp
@@ -1420,7 +1219,8 @@ private fun HomeContentPreview() {
             listState = MonthListState(),
             themeMode = ThemeMode.SYSTEM,
             isExporting = false,
-            drawerState = rememberDrawerState(DrawerValue.Closed),
+            tab = LedgerTab.BOOK,
+            onTab = {},
             onAction = {},
             onBudgetSave = {},
             onBudgetClear = {},
@@ -1430,7 +1230,6 @@ private fun HomeContentPreview() {
             onBackup = {},
             onRestoreBackup = {},
             onAddClick = {},
-            onReportClick = {},
             onMonthSelect = {},
         )
     }
