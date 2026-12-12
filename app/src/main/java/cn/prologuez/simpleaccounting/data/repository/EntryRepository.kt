@@ -115,7 +115,7 @@ class RoomEntryRepository(
     ) {
         require(amountCents > 0L) { "金额必须大于 0：$amountCents" }
         val existing = requireNotNull(entryDao.getById(entryId)) { "账目不存在：$entryId" }
-        entryDao.update(
+        entryDao.guardedUpdate(
             existing.copy(
                 amountCents = amountCents,
                 type = type.code,
@@ -129,10 +129,10 @@ class RoomEntryRepository(
         )
     }
 
-    override suspend fun delete(entryId: Long) = entryDao.deleteById(entryId)
+    override suspend fun delete(entryId: Long) = entryDao.guardedDelete(listOf(entryId))
 
     override suspend fun delete(entryIds: List<Long>) {
         if (entryIds.isEmpty()) return
-        entryDao.deleteByIds(entryIds)
+        entryDao.guardedDelete(entryIds)
     }
 }

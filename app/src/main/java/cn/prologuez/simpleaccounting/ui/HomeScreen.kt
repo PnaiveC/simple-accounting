@@ -242,11 +242,24 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     // 月度列表的交互状态与规则都在 MonthListInteraction（见 docs/adr/0001）
     var listState by remember { mutableStateOf(MonthListState()) }
 
+    var returnId by rememberSaveable { mutableStateOf<Long?>(null) }
+    returnId?.let { id ->
+        ReturnDialog(container.returns, id, onDismiss = { returnId = null }, onSaved = {
+            returnId = null
+            Toast.makeText(context, "已按到账日期冲减支出", Toast.LENGTH_SHORT).show()
+        })
+    }
+
     fun dispatch(action: MonthListAction) {
         val transition = reduceMonthList(listState, action)
         listState = transition.state
         when (val effect = transition.effect) {
             is MonthListEffect.OpenEntry -> {
+                val parent = state.rows.firstOrNull { it.id == effect.id }?.refundOf
+                if (parent != null) {
+                    returnId = parent
+                    return
+                }
                 entryFormViewModel.open(targetEntryId = effect.id)
                 formEntryId = effect.id
             }
@@ -268,6 +281,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         }
         EntryFormScreen(
             viewModel = entryFormViewModel,
+            onReturn = { returnId = formEntryId },
             onClose = {
                 entryFormViewModel.close()
                 formEntryId = FORM_CLOSED
@@ -395,7 +409,7 @@ private fun HomeContent(
                                         elapsed = state.pace.elapsed,
                                         days = state.pace.days,
                                         budgetCents = state.budgetCents,
-                                        spentCents = state.totals.expenseCents,
+                                        spentCents = state.totals.budgetSpent,
                                         previousBudgetCents = state.previousBudgetCents,
                                         onSaveBudget = onBudgetSave,
                                         onClearBudget = onBudgetClear,
@@ -717,7 +731,7 @@ private fun EntryRowItem(
                     text = row.signedAmountText(),
                     style = MaterialTheme.typography.titleMedium.tabularFigures(),
                     fontWeight = FontWeight.SemiBold,
-                    color = row.type.amountColor(appColors),
+                    color = if (row.refundOf != null) MaterialTheme.colorScheme.primary else row.type.amountColor(appColors),
                 )
                 if (isSelectionMode) {
                     Spacer(modifier = Modifier.width(12.dp.scaled()))

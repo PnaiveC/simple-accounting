@@ -28,7 +28,7 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
         TagEntity::class,
         EntryTagCrossRef::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class SimpleAccountingDatabase : RoomDatabase() {
@@ -98,6 +98,14 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE entries ADD COLUMN refundOf INTEGER")
+                db.execSQL("ALTER TABLE entries ADD COLUMN returnKind INTEGER")
+                db.execSQL("CREATE INDEX index_entries_refundOf ON entries(refundOf)")
+            }
+        }
+
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -115,7 +123,7 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
                 SimpleAccountingDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

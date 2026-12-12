@@ -473,18 +473,18 @@ private fun ReportOverviewCard(overview: ReportOverview, filters: ReportFilters)
             val average = roundedDivide(total, overview.elapsedDays.coerceAtLeast(1).toLong())
             val color = if (income) LocalAppColors.current.income else LocalAppColors.current.expense
             Row {
-                OverviewCell("总$name", Money.formatCents(total), Modifier.weight(1f), color)
+                OverviewCell(if (overview.returnedCents > 0) "原支出" else "总$name", Money.formatCents(total), Modifier.weight(1f), color)
                 OverviewCell("日均$name", Money.formatCents(average), Modifier.weight(1f), color)
             }
             Spacer(Modifier.height(14.dp.scaled()))
             Row {
                 OverviewCell("最大单笔", Money.formatCents(overview.largestCents), Modifier.weight(1f), color)
-                OverviewCell("笔数", "${overview.count}", Modifier.weight(1f), color)
+                OverviewCell(if (overview.returnedCents > 0) "消费笔数" else "笔数", "${overview.count}", Modifier.weight(1f), color)
             }
         } else {
             Row(modifier = Modifier.fillMaxWidth()) {
                 OverviewCell(
-                    label = "支出",
+                    label = if (overview.returnedCents > 0) "原支出" else "支出",
                     value = Money.formatCents(overview.expenseCents),
                     color = LocalAppColors.current.expense,
                     modifier = Modifier.weight(1f),
@@ -514,6 +514,13 @@ private fun ReportOverviewCard(overview: ReportOverview, filters: ReportFilters)
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+        if (overview.returnedCents > 0) {
+            val totals = cn.prologuez.simpleaccounting.domain.MonthTotals(
+                overview.incomeCents, overview.expenseCents, overview.returnedCents, overview.refundCents)
+            Text("净支出 ${netText(totals.netCents)}", Modifier.padding(top = 12.dp), fontWeight = FontWeight.Bold)
+            Text(totals.returnBreakdown(), style = MaterialTheme.typography.bodySmall)
+            Text("趋势、占比、日均和同期比较按原始消费计算", style = MaterialTheme.typography.labelSmall)
         }
         if (filters.nonRoutine == null && overview.nonRoutineCount > 0) {
             Text("其中非日常支出 ${overview.nonRoutineCount} 笔 · ¥${Money.formatCents(overview.nonRoutineCents)}",
@@ -1072,7 +1079,7 @@ private fun DailyTableCard(
         ) {
             TableHeader("日期", Modifier.weight(0.8f))
             if (type != EntryType.EXPENSE) TableHeader("收入", Modifier.weight(1f), TextAlign.End)
-            if (type != EntryType.INCOME) TableHeader("支出", Modifier.weight(1f), TextAlign.End)
+            if (type != EntryType.INCOME) TableHeader("净支出", Modifier.weight(1f), TextAlign.End)
             if (type == null) TableHeader("结余", Modifier.weight(1f), TextAlign.End)
         }
         HorizontalDivider()
@@ -1101,7 +1108,7 @@ private fun DailyTableCard(
                         modifier = Modifier.weight(1f),
                     )
                     if (type != EntryType.INCOME) TableAmount(
-                        text = Money.formatCents(row.expenseCents),
+                        text = netText(row.expenseCents - row.returnedCents),
                         color = LocalAppColors.current.expense,
                         modifier = Modifier.weight(1f),
                     )

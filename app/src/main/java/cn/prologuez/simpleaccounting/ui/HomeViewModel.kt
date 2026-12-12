@@ -138,6 +138,8 @@ class HomeViewModel(
                 writes.withLock { operation() }
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: IllegalArgumentException) {
+                writeFailures.send(if (error.message == "请先删除关联回款") "请先删除关联回款，本次未删除任何账目" else failureMessage)
             } catch (_: Exception) {
                 writeFailures.send(failureMessage)
             }

@@ -12,6 +12,11 @@ import cn.prologuez.simpleaccounting.data.local.entity.EntryTagCrossRef
 import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
+import cn.prologuez.simpleaccounting.domain.ReturnKind
+import cn.prologuez.simpleaccounting.data.repository.Returns
+import cn.prologuez.simpleaccounting.data.repository.RoomEntryRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -69,10 +74,55 @@ class LedgerBackupTest {
             assertTrue(runCatching { backup.restore(json.toString().byteInputStream()) }.isFailure)
             assertArrayEquals(original, backup.export())
             json.remove("categoryBudgets")
+            json.getJSONArray("entries").getJSONArray(0).apply { remove(10); remove(9) }
             json.put("version", 1)
             backup.restore(json.toString().byteInputStream())
             assertTrue(db.ledgerBackupDao().limits().isEmpty())
             assertEquals(80000L, db.ledgerBackupDao().budgets().single().amountCents)
+        }
+    }
+
+    @Test fun linkedReturnsAreAtomicAndSurviveBackup() = runBlocking {
+        withDatabase { db ->
+            seed(db)
+            val dao = db.entryDao()
+            val store = Returns(db)
+            val day = LocalDate.now()
+            val original = requireNotNull(dao.getById(2)).copy(occurredOn = day.minusMonths(1).toEpochDay())
+            dao.update(original)
+            val backup = LedgerBackup(db)
+            val legacy = JSONObject(backup.export().toString(Charsets.UTF_8)).put("version", 2)
+            legacy.getJSONArray("entries").getJSONArray(0).apply { remove(10); remove(9) }
+            backup.restore(legacy.toString().byteInputStream())
+            assertTrue(runCatching { store.add(original, 10, day.plusDays(1), ReturnKind.REFUND) }.isFailure)
+            assertTrue(runCatching { store.add(original, 10, day.minusMonths(2), ReturnKind.REFUND) }.isFailure)
+            val first = store.add(original, 12000, day, ReturnKind.REFUND)
+            store.add(original, 10000, day, ReturnKind.REIMBURSE)
+            val accepted = coroutineScope {
+                List(2) { async { runCatching { store.add(original, 10000, day, ReturnKind.ADVANCE) }.isSuccess } }
+                    .count { it.await() }
+            }
+            assertEquals(1, accepted)
+            assertEquals(0L, store.history(2).remaining)
+            assertTrue(runCatching { store.add(original, 1, day, ReturnKind.REFUND) }.isFailure)
+            val repo = RoomEntryRepository(dao)
+            assertTrue(runCatching { repo.delete(listOf(2L, first)) }.isFailure)
+            assertTrue(runCatching { dao.guardedUpdate(original) }.isFailure)
+            val bytes = backup.export()
+            backup.restore(bytes.inputStream())
+            assertEquals(setOf(1, 2, 3), store.history(2).items.map { it.returnKind }.toSet())
+            val bad = JSONObject(bytes.toString(Charsets.UTF_8))
+            val row = bad.getJSONArray("entries").getJSONArray(1)
+            row.put(9, 999)
+            assertTrue(runCatching { backup.restore(bad.toString().byteInputStream()) }.isFailure)
+            row.put(9, 2).put(10, 99)
+            assertTrue(runCatching { backup.restore(bad.toString().byteInputStream()) }.isFailure)
+            row.put(10, 1).put(1, 12001)
+            assertTrue(runCatching { backup.restore(bad.toString().byteInputStream()) }.isFailure)
+            assertArrayEquals(bytes, backup.export())
+            repo.delete(store.history(2).items.map { it.id })
+            repo.delete(2L)
+            assertEquals(0, dao.count())
         }
     }
 

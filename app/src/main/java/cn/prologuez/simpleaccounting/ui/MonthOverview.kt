@@ -34,10 +34,11 @@ fun buildMonthOverview(
         .map { entry ->
             EntryRow(
                 id = entry.id,
+                refundOf = entry.refundOf,
                 categoryId = entry.categoryId,
                 date = entry.date,
                 categoryName = categoryNames[entry.categoryId] ?: UNKNOWN_CATEGORY_NAME,
-                note = entry.note,
+                note = entry.returnKind?.label ?: entry.note,
                 type = entry.type,
                 amountCents = entry.amountCents,
             )
@@ -50,7 +51,7 @@ fun buildMonthOverview(
         totals = totals,
         rows = rows,
         categoryLimits = categories.asSequence()
-            .filter { it.type == EntryType.EXPENSE && (!it.isArchived || it.id in limits) }
+            .filter { it.type == EntryType.EXPENSE && (!it.isArchived || it.id in limits || expenses[it.id]?.any { row -> row.refundOf != null } == true) }
             .sortedWith(compareBy<Category> { it.id !in limits }.thenBy { it.sortOrder }.thenBy { it.id })
             .map { CategoryLimit(it, limits[it.id] ?: 0L, expenses[it.id].orEmpty()) }
             .toList(),
@@ -67,4 +68,7 @@ fun buildMonthOverview(
 }
 
 private fun List<EntryRecord>.toMonthTotals(): MonthTotals =
-    calculateMonthTotals(map { MoneyFlow(type = it.type, amountCents = it.amountCents) })
+    calculateMonthTotals(filter { it.refundOf == null }.map { MoneyFlow(it.type, it.amountCents) }).copy(
+        returnedCents = filter { it.refundOf != null }.sumOf { it.amountCents },
+        refundCents = filter { it.returnKind == cn.prologuez.simpleaccounting.domain.ReturnKind.REFUND }.sumOf { it.amountCents },
+    )

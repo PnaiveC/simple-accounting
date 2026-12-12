@@ -15,8 +15,8 @@ android {
         applicationId = "cn.prologuez.simpleaccounting"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.4.0"
+        versionCode = 9
+        versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -91,4 +91,9 @@ dependencies {
         implementation(libs.kotlinx.serialization.core)
         implementation(libs.kotlinx.serialization.json)
     }
+}
+
+// 迁移测试必须打包本轮 KSP 导出的结构，避免并行构建读到上次的 schema。
+tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach {
+    dependsOn("kspDebugKotlin")
 }

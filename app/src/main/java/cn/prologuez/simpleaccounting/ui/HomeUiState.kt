@@ -20,6 +20,7 @@ data class EntryRow(
     val type: EntryType,
     val amountCents: Long,
     val categoryId: Long = 0,
+    val refundOf: Long? = null,
 )
 
 data class CategoryLimit(
@@ -27,7 +28,8 @@ data class CategoryLimit(
     val limit: Long,
     val expenses: List<EntryRow>,
 ) {
-    val spent = expenses.sumOf { it.amountCents }
+    val netCents = expenses.sumOf { if (it.refundOf == null) it.amountCents else -it.amountCents }
+    val spent = netCents.coerceAtLeast(0)
 }
 
 /** 首页（月度账目）界面状态。 */
@@ -46,7 +48,7 @@ data class HomeUiState(
     val asOfDate: LocalDate = LocalDate.now(),
     val categoryLimits: List<CategoryLimit> = emptyList(),
 ) {
-    val pace = budgetPace(month, asOfDate, budgetCents, totals.expenseCents)
+    val pace = budgetPace(month, asOfDate, budgetCents, totals.budgetSpent)
     val isEmpty: Boolean get() = !isLoading && rows.isEmpty()
 
     /** 预算已设置才画总额/剩余/进度条，否则走虚线加号入口 */
@@ -76,7 +78,7 @@ fun formatMonthLabel(month: YearMonth): String = month.format(MONTH_LABEL_FORMAT
  */
 fun EntryRow.signedAmountText(): String = when (type) {
     EntryType.INCOME -> "+${Money.formatCents(amountCents)}"
-    EntryType.EXPENSE -> "−${Money.formatCents(amountCents)}"
+    EntryType.EXPENSE -> if (refundOf != null) "+${Money.formatCents(amountCents)}" else "−${Money.formatCents(amountCents)}"
 }
 
 fun MonthTotals.incomeText(): String = "+${Money.formatCents(incomeCents)}"
@@ -126,3 +128,10 @@ fun defaultEntryDate(month: YearMonth, today: LocalDate): LocalDate =
     } else {
         month.atDay(minOf(today.dayOfMonth, month.lengthOfMonth()))
     }
+
+fun netText(cents: Long) = (if (cents < 0) "−" else "") + "¥" + Money.formatCents(cents)
+
+fun MonthTotals.returnBreakdown() = buildString {
+    append("原支出 ¥${Money.formatCents(expenseCents)} · 退款 ¥${Money.formatCents(refundCents)}")
+    if (returnedCents > refundCents) append(" · 报销及垫付收回 ¥${Money.formatCents(returnedCents - refundCents)}")
+}

@@ -89,12 +89,15 @@ internal fun MonthTotals.balanceLabel() =
 @Composable
 internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val spent = state.totals.expenseCents
+    val spent = state.totals.budgetSpent
     val remaining = state.budgetCents - spent
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
         .background(colors.primaryContainer).clickable(onClick = openBudget).padding(16.dp)) {
-        Text("${state.month.monthValue} 月支出", style = MaterialTheme.typography.labelLarge)
-        Text("¥${Money.formatCents(spent)}", style = MaterialTheme.typography.headlineLarge.tabularFigures(),
+        Text("${state.month.monthValue} 月净支出", style = MaterialTheme.typography.labelLarge)
+        if (state.totals.returnedCents > 0) {
+            Text(state.totals.returnBreakdown(), style = MaterialTheme.typography.bodySmall)
+        }
+        Text(netText(state.totals.netCents), style = MaterialTheme.typography.headlineLarge.tabularFigures(),
             fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -124,7 +127,7 @@ internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
 
 @Composable
 internal fun BudgetGauge(state: HomeUiState) {
-    val spent = state.totals.expenseCents
+    val spent = state.totals.budgetSpent
     val remaining = state.budgetCents - spent
     val tint = if (remaining < 0) LocalAppColors.current.budgetOverspent else MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceVariant
@@ -148,7 +151,11 @@ internal fun BudgetGauge(state: HomeUiState) {
             }
             Text("总预算  ¥${Money.formatCents(state.budgetCents)}", Modifier.padding(top = 8.dp))
         }
-        Text("累计支出  ¥${Money.formatCents(spent)}", Modifier.padding(vertical = 12.dp),
+        if (state.totals.returnedCents > 0) {
+            Text("到账月净支出 ${netText(state.totals.netCents)}", style = MaterialTheme.typography.bodyMedium)
+            Text("回款已抵扣，最多恢复至原预算", style = MaterialTheme.typography.bodySmall)
+        }
+        Text("预算已用  ¥${Money.formatCents(spent)}", Modifier.padding(vertical = 12.dp),
             color = LocalAppColors.current.secondaryText)
     }
 }

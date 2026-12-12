@@ -14,7 +14,7 @@ import androidx.room.PrimaryKey
  */
 @Entity(
     tableName = "entries",
-    indices = [Index("occurredOn"), Index("categoryId")],
+    indices = [Index("occurredOn"), Index("categoryId"), Index("refundOf")],
 )
 data class EntryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -27,4 +27,6 @@ data class EntryEntity(
     val createdAt: Long,
     val updatedAt: Long,
     @ColumnInfo(defaultValue = "0") val isOneTimeExpense: Boolean = false,
+    val refundOf: Long? = null,
+    val returnKind: Int? = null,
 )

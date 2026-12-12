@@ -11,9 +11,13 @@ data class MoneyFlow(
 data class MonthTotals(
     val incomeCents: Long = 0L,
     val expenseCents: Long = 0L,
+    val returnedCents: Long = 0,
+    val refundCents: Long = 0,
 ) {
+    val netCents get() = expenseCents - returnedCents
+    val budgetSpent get() = netCents.coerceAtLeast(0)
     /** 结余 = 收入 − 支出 */
-    val balanceCents: Long get() = incomeCents - expenseCents
+    val balanceCents: Long get() = incomeCents - netCents
 
     companion object {
         val EMPTY = MonthTotals()

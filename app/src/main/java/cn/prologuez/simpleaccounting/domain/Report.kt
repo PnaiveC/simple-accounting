@@ -81,6 +81,7 @@ data class ReportEntry(
     val date: LocalDate,
     val tagIds: Set<Long>,
     val nonRoutine: Boolean = false,
+    val returnKind: ReturnKind? = null,
 )
 
 data class ReportOverview(
@@ -91,8 +92,10 @@ data class ReportOverview(
     val count: Int = 0,
     val nonRoutineCents: Long = 0,
     val nonRoutineCount: Int = 0,
+    val refundCents: Long = 0,
+    val returnedCents: Long = 0,
 ) {
-    val balanceCents: Long get() = incomeCents - expenseCents
+    val balanceCents: Long get() = incomeCents - expenseCents + returnedCents
     val dailyAverageCents: Long
         get() = if (elapsedDays <= 0) 0L else roundedDivide(expenseCents, elapsedDays.toLong())
 }
@@ -115,8 +118,9 @@ data class ReportDailyRow(
     val date: LocalDate,
     val incomeCents: Long,
     val expenseCents: Long,
+    val returnedCents: Long = 0,
 ) {
-    val balanceCents: Long get() = incomeCents - expenseCents
+    val balanceCents: Long get() = incomeCents - expenseCents + returnedCents
 }
 
 data class ReportAggregate(
@@ -144,30 +148,34 @@ fun buildReport(
     dimension: ReportDimension,
     shareType: EntryType,
 ): ReportAggregate {
-    val filtered = entries
+    val matched = entries
         .asSequence()
         .filterNot { it.date.isAfter(today) }
         .filter(filters::matches)
         .sortedBy { it.date }
         .toList()
 
+    val (returns, filtered) = matched.partition { it.returnKind != null }
     var income = 0L
     var expense = 0L
-    val totalByDate = filtered.groupBy { it.date }
+    val totalByDate = matched.groupBy { it.date }
     val dailyRows = totalByDate.map { (date, dayEntries) ->
         val dayIncome = dayEntries.filter { it.type == EntryType.INCOME }.sumOf { it.amountCents }
-        val dayExpense = dayEntries.filter { it.type == EntryType.EXPENSE }.sumOf { it.amountCents }
+        val dayExpense = dayEntries.filter { it.type == EntryType.EXPENSE && it.returnKind == null }.sumOf { it.amountCents }
         income += dayIncome
         expense += dayExpense
         ReportDailyRow(
             date = date,
             incomeCents = dayIncome,
             expenseCents = dayExpense,
+            returnedCents = dayEntries.filter { it.returnKind != null }.sumOf { it.amountCents },
         )
     }.sortedByDescending { it.date }
 
     val special = filtered.filter { it.type == EntryType.EXPENSE && it.nonRoutine }
     val overview = ReportOverview(
+        returnedCents = returns.sumOf { it.amountCents },
+        refundCents = returns.filter { it.returnKind == ReturnKind.REFUND }.sumOf { it.amountCents },
         largestCents = filtered.maxOfOrNull { it.amountCents } ?: 0,
         count = filtered.size,
         nonRoutineCents = special.sumOf { it.amountCents },
@@ -216,7 +224,7 @@ fun buildReport(
         trend = trend,
         shares = shares,
         dailyRows = dailyRows,
-        matchingEntryCount = filtered.size,
+        matchingEntryCount = matched.size,
     )
 }
 
@@ -311,6 +319,7 @@ fun trendGuides(
     val prior = period.move(-1)
     val values = LongArray(minOf(count, if (monthly) prior.anchorMonth.lengthOfMonth() else 12))
     for (entry in previous) {
+        if (entry.returnKind != null) continue
         if (entry.date < prior.startDate || entry.date > prior.endDate) continue
         if (entry.type != (filters.type ?: EntryType.EXPENSE) || !filters.matches(entry)) continue
         val index = (if (monthly) entry.date.dayOfMonth else entry.date.monthValue) - 1

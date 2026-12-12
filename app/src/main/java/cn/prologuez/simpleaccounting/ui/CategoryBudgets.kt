@@ -32,7 +32,7 @@ internal fun BudgetGuidance(state: HomeUiState) {
             }
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (pace.daysLeft > 0) "当前日均支出" else "全月日均支出", style = MaterialTheme.typography.bodySmall)
+            Text("日均预算用量", style = MaterialTheme.typography.bodySmall)
             Text("¥${Money.formatCents(requireNotNull(pace.dailyAverage))}", style = MaterialTheme.typography.titleLarge)
         }
     }
@@ -51,7 +51,7 @@ internal fun BudgetGuidance(state: HomeUiState) {
             color = if (warning) LocalAppColors.current.budgetLowBar.copy(alpha = .16f) else colors.primaryContainer,
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text("按当前日均，月底预计支出 ¥${Money.formatCents(estimate)}",
+                Text("按当前日均，月底预计用量 ¥${Money.formatCents(estimate)}",
                     style = MaterialTheme.typography.bodyMedium)
                 if (message.isNotEmpty()) {
                     Text(message, fontWeight = FontWeight.SemiBold,
@@ -90,7 +90,7 @@ internal fun CategoryBudgets(state: HomeUiState, update: (Long, Long?) -> Unit) 
                             color = LocalAppColors.current.budgetOverspent)
                     }
                 } else {
-                    Text("已花 $spent", style = MaterialTheme.typography.bodySmall)
+                    Text("净支出 ${netText(item.netCents)}", style = MaterialTheme.typography.bodySmall)
                 }
             }
             TextButton(onClick = {
@@ -122,11 +122,11 @@ internal fun CategoryBudgets(state: HomeUiState, update: (Long, Long?) -> Unit) 
             title = { Text("${item.category.name} · ${state.month.monthValue} 月支出", maxLines = 2) },
             text = {
                 Column {
-                    Text("${item.expenses.size} 笔  ¥${Money.formatCents(item.spent)}", fontWeight = FontWeight.Bold)
+                    Text("${item.expenses.size} 笔 · 净支出 ${netText(item.netCents)}", fontWeight = FontWeight.Bold)
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(item.expenses, key = { it.id }) { entry ->
                             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                            Text("${entry.date}    ${entry.signedAmountText()}")
+                            Text("${entry.date}  ${if (entry.refundOf == null) "" else entry.note}  ${entry.signedAmountText()}")
                             if (entry.note.isNotBlank()) Text(entry.note)
                         }
                     }

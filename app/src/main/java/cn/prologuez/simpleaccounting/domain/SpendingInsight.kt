@@ -88,7 +88,7 @@ private fun spendingPeriod(
 ): SpendingPeriod {
     val start = month.atDay(1)
     val end = month.atDay(endDay)
-    val inPeriod = entries.filter { it.date in start..end }
+    val inPeriod = entries.filter { it.refundOf == null && it.date in start..end }
     val expenses = inPeriod.filter { it.type == EntryType.EXPENSE }
     val oneTimeExpenses = expenses.filter { it.isOneTimeExpense }
     return SpendingPeriod(

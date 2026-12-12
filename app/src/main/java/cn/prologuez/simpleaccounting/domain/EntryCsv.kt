@@ -25,9 +25,9 @@ object EntryCsv {
             .map { entry ->
                 listOf(
                     entry.date.format(DATE_FORMAT),
-                    entry.type.label(),
+                    entry.returnKind?.label ?: entry.type.label(),
                     categoryNames[entry.categoryId] ?: unknownCategoryName,
-                    entry.note,
+                    entry.refundOf?.let { "原支出 #$it" } ?: entry.note,
                     entry.signedAmountText(),
                 ).joinToString(",") { it.csvField() }
             }
@@ -43,7 +43,7 @@ object EntryCsv {
 
     private fun EntryRecord.signedAmountText(): String = when (type) {
         EntryType.INCOME -> Money.formatCents(amountCents)
-        EntryType.EXPENSE -> "-${Money.formatCents(amountCents)}"
+        EntryType.EXPENSE -> if (refundOf != null) Money.formatCents(amountCents) else "-${Money.formatCents(amountCents)}"
     }
 
     private fun EntryType.label(): String = when (this) {

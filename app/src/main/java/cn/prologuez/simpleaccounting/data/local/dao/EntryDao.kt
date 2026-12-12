@@ -1,5 +1,6 @@
 package cn.prologuez.simpleaccounting.data.local.dao
 
+import androidx.room.Transaction
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
@@ -9,6 +10,27 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EntryDao {
+    @Query("SELECT * FROM entries WHERE refundOf = :id ORDER BY occurredOn DESC, id DESC")
+    suspend fun returnsFor(id: Long): List<EntryEntity>
+
+    @Transaction
+    suspend fun guardedUpdate(entry: EntryEntity) {
+        val original = requireNotNull(getById(entry.id))
+        require(original.refundOf == null && entry.refundOf == null && !hasReturns(listOf(entry.id))) {
+            "请先删除关联回款"
+        }
+        update(entry)
+    }
+
+    @Query("SELECT EXISTS(SELECT 1 FROM entries WHERE refundOf IN (:ids))")
+    suspend fun hasReturns(ids: List<Long>): Boolean
+
+    @Transaction
+    suspend fun guardedDelete(ids: List<Long>) {
+        require(!hasReturns(ids)) { "请先删除关联回款" }
+        deleteByIds(ids)
+    }
+
 
     /** 按月查询：排序规则为「账目日期倒序 + 录入时间倒序」，最新的在最上面。 */
     @Query(

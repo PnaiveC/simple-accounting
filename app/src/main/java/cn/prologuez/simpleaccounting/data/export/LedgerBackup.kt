@@ -76,7 +76,7 @@ private data class Snapshot(
         .put("format", FORMAT)
         .put("version", VERSION)
         .put("entries", entries.rows {
-            row(id, amountCents, type, categoryId, note, occurredOn, createdAt, updatedAt, isOneTimeExpense)
+            row(id, amountCents, type, categoryId, note, occurredOn, createdAt, updatedAt, isOneTimeExpense, refundOf ?: 0L, returnKind ?: 0)
         })
         .put("categories", categories.rows { row(id, name, type, sortOrder, isArchived) })
         .put("budgets", budgets.rows { row(yearMonth, amountCents) })
@@ -104,15 +104,19 @@ private data class Snapshot(
         entries.forEach {
             LocalDate.ofEpochDay(it.occurredOn)
             require(it.id > 0 && it.amountCents in 1..Money.MAX_CENTS && it.type in types &&
-                it.categoryId > 0 &&
+                it.categoryId > 0 && (it.refundOf == null) == (it.returnKind == null) &&
                 (!it.isOneTimeExpense || it.type == EntryType.EXPENSE.code))
+        }
+        val originals = entries.associateBy { it.id }
+        entries.filter { it.refundOf != null }.groupBy { requireNotNull(it.refundOf) }.forEach { (id, items) ->
+            cn.prologuez.simpleaccounting.data.repository.ReturnHistory(originals.getValue(id), items)
         }
         require(links.toSet().size == links.size && links.all { it.entryId in entryIds && it.tagId in tagIds })
     }
 
     companion object {
         private const val FORMAT = "simple-accounting-ledger"
-        private const val VERSION = 2
+        private const val VERSION = 3
 
         fun decode(root: JSONObject): Snapshot {
             require(root.getString("format") == FORMAT && root.int("version") in 1..VERSION)
@@ -120,8 +124,10 @@ private data class Snapshot(
                 limits = if (root.int("version") == 1) emptyList() else root.rows("categoryBudgets", 3) {
                     CategoryBudgetEntity(text(0), long(1), long(2))
                 },
-                entries = root.rows("entries", 9) {
-                    EntryEntity(long(0), long(1), int(2), long(3), text(4), long(5), long(6), long(7), bool(8))
+                entries = root.rows("entries", if (root.int("version") == 3) 11 else 9) {
+                    EntryEntity(long(0), long(1), int(2), long(3), text(4), long(5), long(6), long(7), bool(8),
+                        if (length() == 11) long(9).takeUnless { it == 0L } else null,
+                        if (length() == 11) int(10).takeUnless { it == 0 } else null)
                 },
                 categories = root.rows("categories", 5) {
                     CategoryEntity(long(0), text(1), int(2), int(3), bool(4))

@@ -110,7 +110,7 @@ class ReportViewModel(
                     previous = prior,
                     budget = budget,
                     comparisonEntries = if (compare) {
-                        val ids = (report + prior).filter(query.filters::matches).mapTo(hashSetOf()) { it.id }
+                        val ids = (report + prior).filter { it.returnKind == null && query.filters.matches(it) }.mapTo(hashSetOf()) { it.id }
                         entries.filter { it.id in ids }.toRecords()
                     } else emptyList(),
                     categories = categories,
@@ -241,6 +241,7 @@ private fun List<EntryTagLink>.toReportEntries(
         ReportEntry(
             id = record.id,
             nonRoutine = record.isOneTimeExpense,
+            returnKind = record.returnKind,
             type = record.type,
             amountCents = record.amountCents,
             categoryId = record.categoryId,

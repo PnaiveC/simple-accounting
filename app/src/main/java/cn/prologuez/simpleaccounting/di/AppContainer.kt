@@ -34,6 +34,7 @@ class AppContainer(context: Context) {
 
     val entryFormSaver by lazy { RoomEntryFormSaver(database, entryRepository, tagRepository) }
 
+    val returns by lazy { cn.prologuez.simpleaccounting.data.repository.Returns(database) }
     val ledgerBackup by lazy { LedgerBackup(database) }
 
     val categoryRepository: CategoryRepository by lazy {

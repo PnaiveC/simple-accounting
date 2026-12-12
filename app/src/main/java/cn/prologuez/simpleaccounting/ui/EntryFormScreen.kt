@@ -75,6 +75,7 @@ import java.time.format.DateTimeFormatter
 fun EntryFormScreen(
     viewModel: EntryFormViewModel,
     onClose: () -> Unit,
+    onReturn: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
@@ -104,6 +105,7 @@ fun EntryFormScreen(
         onTagErrorClear = viewModel::onTagErrorClear,
         onSave = viewModel::onSave,
         onClose = closeIfIdle,
+        onReturn = onReturn,
         modifier = modifier,
     )
 }
@@ -127,6 +129,7 @@ private fun EntryFormContent(
     onTagErrorClear: () -> Unit,
     onSave: () -> Unit,
     onClose: () -> Unit,
+    onReturn: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
@@ -163,6 +166,9 @@ private fun EntryFormContent(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp.scaled()),
             ) {
+                if (state.isEditing && state.type == EntryType.EXPENSE && !state.isLoading) {
+                    TextButton(onClick = onReturn, enabled = !state.isSaving) { Text("退款 / 报销 / 垫付收回 ›") }
+                }
                 AmountSection(state = state, onTypeChange = onTypeChange)
                 CategorySection(
                     state = state,
@@ -859,7 +865,7 @@ private fun SectionLabel(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DatePickerModal(
+internal fun DatePickerModal(
     initial: LocalDate,
     latest: LocalDate,
     onDismiss: () -> Unit,

@@ -346,8 +346,9 @@ class EntryFormViewModel(
                 entryFormSaver.save(draft)
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                _state.update { it.copy(isSaving = false, errorMessage = "保存失败，请重试") }
+            } catch (error: Exception) {
+                val message = if (error.message == "请先删除关联回款") "原单已有回款，请先删除关联回款再编辑" else "保存失败，请重试"
+                _state.update { it.copy(isSaving = false, errorMessage = message) }
                 return@launch
             }
             savedState.remove<SavedDraft>(DRAFT_KEY)

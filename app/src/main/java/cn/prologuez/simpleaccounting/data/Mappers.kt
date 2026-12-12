@@ -5,7 +5,6 @@ import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
 import cn.prologuez.simpleaccounting.domain.Category
 import cn.prologuez.simpleaccounting.domain.EntryRecord
 import cn.prologuez.simpleaccounting.domain.EntryType
-import cn.prologuez.simpleaccounting.domain.MoneyFlow
 import java.time.LocalDate
 
 fun EntryEntity.toEntryType(): EntryType = EntryType.fromCode(type)
@@ -21,6 +20,8 @@ fun EntryEntity.toRecord(): EntryRecord = EntryRecord(
     createdAtMillis = createdAt,
     updatedAtMillis = updatedAt,
     isOneTimeExpense = isOneTimeExpense,
+    refundOf = refundOf,
+    returnKind = returnKind?.let { cn.prologuez.simpleaccounting.domain.ReturnKind.fromCode(it) },
 )
 
 fun List<EntryEntity>.toRecords(): List<EntryRecord> = map { it.toRecord() }
