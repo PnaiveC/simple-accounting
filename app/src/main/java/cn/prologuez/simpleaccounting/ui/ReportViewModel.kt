@@ -1,5 +1,9 @@
 package cn.prologuez.simpleaccounting.ui
 
+import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
+import cn.prologuez.simpleaccounting.domain.TrendGuides
+import cn.prologuez.simpleaccounting.domain.trendGuides
+import kotlinx.coroutines.flow.flowOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -43,6 +47,7 @@ data class ReportUiState(
     val categories: List<Category> = emptyList(),
     val tags: List<Tag> = emptyList(),
     val aggregate: ReportAggregate = ReportAggregate(),
+    val guides: TrendGuides = TrendGuides(),
     val comparison: MonthlyComparison? = null,
 ) {
     val selectableCategories: List<Category>
@@ -60,6 +65,7 @@ class ReportViewModel(
     private val entryRepository: EntryRepository,
     private val categoryCatalog: CategoryCatalog,
     private val tagRepository: TagRepository,
+    private val budgetRepository: BudgetRepository? = null,
     today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
@@ -81,9 +87,10 @@ class ReportViewModel(
         ::ReportQuery,
     )
         .flatMapLatest { query ->
-            val compare = query.period.type == ReportPeriodType.MONTH && !query.filters.isActive
+            val compare = query.period.type == ReportPeriodType.MONTH && query.filters.type != EntryType.INCOME &&
+                (query.filters.type == EntryType.EXPENSE || !query.filters.isActive)
             val periodStart = query.period.startDate.toEpochDay()
-            val start = if (compare) query.period.startDate.minusMonths(1) else query.period.startDate
+            val start = query.period.move(-1).startDate
             val loadedData = combine(
                 entryRepository.observeBetween(start, query.period.endDate),
                 categoryCatalog.observeAllIncludingArchived(),
@@ -92,36 +99,47 @@ class ReportViewModel(
                     query.period.startDate.toEpochDay(),
                     query.period.endDate.toEpochDay(),
                 ),
-            ) { entries, categories, tags, links ->
+                if (query.period.type == ReportPeriodType.MONTH)
+                    budgetRepository?.observeAmount(query.period.anchorMonth) ?: flowOf(0L) else flowOf(0L),
+            ) { entries, categories, tags, links, budget ->
+                val (current, previous) = entries.partition { it.occurredOn >= periodStart }
+                val report = links.toReportEntries(current)
+                val prior = emptyList<EntryTagLink>().toReportEntries(previous)
                 LoadedReportData(
-                    reportEntries = links.toReportEntries(
-                        if (compare) entries.filter { it.occurredOn >= periodStart } else entries,
-                    ),
-                    comparisonEntries = if (compare) entries.toRecords() else emptyList(),
+                    reportEntries = report,
+                    previous = prior,
+                    budget = budget,
+                    comparisonEntries = if (compare) {
+                        val ids = (report + prior).filter(query.filters::matches).mapTo(hashSetOf()) { it.id }
+                        entries.filter { it.id in ids }.toRecords()
+                    } else emptyList(),
                     categories = categories,
                     tags = tags,
                 )
             }
             combine(loadedData, dimension, shareType, reportDate) { data, selectedDimension, selectedType, asOfDate ->
+                val direction = query.filters.type ?: selectedType
+                val aggregate = buildReport(
+                    period = query.period,
+                    today = asOfDate,
+                    entries = data.reportEntries,
+                    categoryNames = data.categories.associate { it.id to it.name },
+                    tagNames = data.tags.associate { it.id to it.name },
+                    filters = query.filters,
+                    dimension = selectedDimension,
+                    shareType = direction,
+                )
                 ReportUiState(
                     period = query.period,
                     isLoading = false,
                     filters = query.filters,
                     dimension = selectedDimension,
-                    shareType = selectedType,
+                    shareType = direction,
                     categories = data.categories,
                     tags = data.tags,
                     comparison = monthlyComparison(query.period.anchorMonth, asOfDate, data.comparisonEntries),
-                    aggregate = buildReport(
-                        period = query.period,
-                        today = asOfDate,
-                        entries = data.reportEntries,
-                        categoryNames = data.categories.associate { it.id to it.name },
-                        tagNames = data.tags.associate { it.id to it.name },
-                        filters = query.filters,
-                        dimension = selectedDimension,
-                        shareType = selectedType,
-                    ),
+                    aggregate = aggregate,
+                    guides = trendGuides(query.period, asOfDate, aggregate.trend, data.previous, query.filters, data.budget),
                 )
             }.onStart {
                 emit(
@@ -177,7 +195,7 @@ class ReportViewModel(
     fun setShareType(value: EntryType) {
         shareType.value = value
         if (filters.value.type != null) {
-            filters.value = filters.value.copy(type = value)
+            filters.value = filters.value.copy(type = value, nonRoutine = null)
         }
     }
 
@@ -188,12 +206,14 @@ class ReportViewModel(
             entryRepository: EntryRepository,
             categoryCatalog: CategoryCatalog,
             tagRepository: TagRepository,
+            budgetRepository: BudgetRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ReportViewModel(
                     entryRepository = entryRepository,
                     categoryCatalog = categoryCatalog,
                     tagRepository = tagRepository,
+                    budgetRepository = budgetRepository,
                 )
             }
         }
@@ -202,6 +222,8 @@ class ReportViewModel(
 
 private data class LoadedReportData(
     val reportEntries: List<ReportEntry>,
+    val previous: List<ReportEntry>,
+    val budget: Long,
     val comparisonEntries: List<EntryRecord>,
     val categories: List<Category>,
     val tags: List<Tag>,
@@ -218,6 +240,7 @@ private fun List<EntryTagLink>.toReportEntries(
         val record = entry.toRecord()
         ReportEntry(
             id = record.id,
+            nonRoutine = record.isOneTimeExpense,
             type = record.type,
             amountCents = record.amountCents,
             categoryId = record.categoryId,

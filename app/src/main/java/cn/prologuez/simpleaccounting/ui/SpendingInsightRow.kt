@@ -74,9 +74,9 @@ fun SpendingInsightRow(
                 Spacer(modifier = Modifier.height(6.dp.scaled()))
                 val adjusted = insight.withoutOneTimeExpenses
                 if (adjusted == null) {
-                    InsightDetailLine("无一次性支出")
+                    InsightDetailLine("两个周期均未标记非日常支出")
                 } else {
-                    InsightDetailLine("排除一次性支出")
+                    InsightDetailLine("排除非日常支出")
                     InsightDetailLine(insight.period.adjustedLine(adjusted.expenseCents))
                     InsightDetailLine(insight.previousPeriod.adjustedLine(adjusted.previousExpenseCents))
                     InsightDetailLine(adjusted.changeLine())

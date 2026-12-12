@@ -34,6 +34,7 @@ class ReportViewModelTest {
         val first = ledger.entries.add(
             type = EntryType.EXPENSE,
             amountCents = 10_000L,
+            isOneTimeExpense = true,
             categoryId = categoryId,
             occurredOn = LocalDate.of(2026, 10, 30),
         )
@@ -81,6 +82,17 @@ class ReportViewModelTest {
         }
         assertEquals(10_000L, filtered.aggregate.overview.expenseCents)
         assertTrue(filtered.comparison == null)
+        viewModel.setFilters(ReportFilters(type = EntryType.EXPENSE, nonRoutine = true))
+        val special = awaitState(viewModel) { !it.isLoading && it.filters.nonRoutine == true }
+        assertEquals(10000L, special.aggregate.overview.nonRoutineCents)
+        assertEquals(1, special.aggregate.overview.count)
+        assertEquals(10000L, special.aggregate.dailyRows.single().expenseCents)
+        assertEquals(0L, requireNotNull(special.comparison).previous.last())
+        viewModel.setFilters(ReportFilters(type = EntryType.EXPENSE, nonRoutine = false))
+        val regular = awaitState(viewModel) { !it.isLoading && it.filters.nonRoutine == false }
+        assertEquals(5000L, regular.aggregate.overview.largestCents)
+        assertEquals(3000L, regular.guides.previous[17])
+        assertEquals(5000L, regular.aggregate.shares.single().amountCents)
         collector.cancel()
     }
 

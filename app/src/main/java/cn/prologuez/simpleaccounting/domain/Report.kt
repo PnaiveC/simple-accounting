@@ -50,7 +50,10 @@ data class ReportFilters(
     val minimumAmountCents: Long? = null,
     val categoryIds: Set<Long> = emptySet(),
     val type: EntryType? = null,
+    val nonRoutine: Boolean? = null,
 ) {
+    init { require(nonRoutine == null || type == EntryType.EXPENSE) }
+
     val isActive: Boolean
         get() = minimumAmountCents != null || categoryIds.isNotEmpty() || type != null
 
@@ -65,6 +68,7 @@ data class ReportFilters(
         if (minimumAmountCents != null && entry.amountCents <= minimumAmountCents) return false
         if (categoryIds.isNotEmpty() && entry.categoryId !in categoryIds) return false
         if (type != null && entry.type != type) return false
+        if (nonRoutine != null && (entry.type != EntryType.EXPENSE || entry.nonRoutine != nonRoutine)) return false
         return true
     }
 }
@@ -76,12 +80,17 @@ data class ReportEntry(
     val categoryId: Long,
     val date: LocalDate,
     val tagIds: Set<Long>,
+    val nonRoutine: Boolean = false,
 )
 
 data class ReportOverview(
     val expenseCents: Long = 0L,
     val incomeCents: Long = 0L,
     val elapsedDays: Int = 0,
+    val largestCents: Long = 0,
+    val count: Int = 0,
+    val nonRoutineCents: Long = 0,
+    val nonRoutineCount: Int = 0,
 ) {
     val balanceCents: Long get() = incomeCents - expenseCents
     val dailyAverageCents: Long
@@ -157,7 +166,12 @@ fun buildReport(
         )
     }.sortedByDescending { it.date }
 
+    val special = filtered.filter { it.type == EntryType.EXPENSE && it.nonRoutine }
     val overview = ReportOverview(
+        largestCents = filtered.maxOfOrNull { it.amountCents } ?: 0,
+        count = filtered.size,
+        nonRoutineCents = special.sumOf { it.amountCents },
+        nonRoutineCount = special.size,
         expenseCents = expense,
         incomeCents = income,
         elapsedDays = elapsedDays(period, today),
@@ -266,10 +280,47 @@ fun formatBasisPoints(basisPoints: Int): String {
     }
 }
 
-/** 图表参考线：把当前周期内最大的当日/当月金额向上取整到整元。 */
+/** 纵轴上限同时容纳柱状图和参考线，向上取整到整元。 */
 fun reportReferenceLineCents(maxAmountCents: Long): Long {
     if (maxAmountCents <= 0L) return 0L
     return ((maxAmountCents + 99L) / 100L) * 100L
 }
 
 private const val BASIS_POINTS = 10_000L
+
+data class TrendGuides(
+    val average: Long = 0,
+    val median: Long = 0,
+    val budget: Long? = null,
+    val previous: List<Long> = emptyList(),
+)
+
+fun trendGuides(
+    period: ReportPeriod, today: LocalDate, points: List<ReportTrendPoint>,
+    previous: List<ReportEntry>, filters: ReportFilters, monthlyBudget: Long,
+): TrendGuides {
+    val monthly = period.type == ReportPeriodType.MONTH
+    val income = filters.type == EntryType.INCOME
+    val end = minOf(today, period.endDate)
+    if (end < period.startDate) return TrendGuides()
+    val count = if (monthly) end.dayOfMonth else end.monthValue
+    val amounts = points.take(count).map { if (income) it.incomeCents else it.expenseCents }.sorted()
+    if (amounts.isEmpty()) return TrendGuides()
+    val low = amounts[amounts.lastIndex / 2]
+    val high = amounts[amounts.size / 2]
+    val prior = period.move(-1)
+    val values = LongArray(minOf(count, if (monthly) prior.anchorMonth.lengthOfMonth() else 12))
+    for (entry in previous) {
+        if (entry.date < prior.startDate || entry.date > prior.endDate) continue
+        if (entry.type != (filters.type ?: EntryType.EXPENSE) || !filters.matches(entry)) continue
+        val index = (if (monthly) entry.date.dayOfMonth else entry.date.monthValue) - 1
+        if (index in values.indices) values[index] += entry.amountCents
+    }
+    return TrendGuides(
+        average = roundedDivide(amounts.sum(), amounts.size.toLong()),
+        median = low + roundedDivide(high - low, 2L),
+        budget = if (monthly && !income && monthlyBudget > 0)
+            roundedDivide(monthlyBudget, period.anchorMonth.lengthOfMonth().toLong()) else null,
+        previous = values.toList(),
+    )
+}

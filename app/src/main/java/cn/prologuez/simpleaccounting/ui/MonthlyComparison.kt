@@ -52,7 +52,7 @@ internal fun monthlyComparison(month: YearMonth, today: LocalDate, rows: List<En
 }
 
 @Composable
-internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>) {
+internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>, showAdjusted: Boolean) {
     val tint = MaterialTheme.colorScheme.primary
     val muted = LocalAppColors.current.secondaryText
     val insight = data.insight
@@ -100,14 +100,14 @@ internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>)
                     }
                 }
             }
-            insight.withoutOneTimeExpenses?.let {
+            if (showAdjusted) insight.withoutOneTimeExpenses?.let {
                 val delta = it.differenceCents
                 val label = when {
                     delta == 0L -> "持平"
                     delta > 0 -> "多花 ¥${Money.formatCents(delta)}"
                     else -> "少花 ¥${Money.formatCents(delta)}"
                 }
-                Text("剔除一次性支出后，$label", Modifier.padding(top = 12.dp), color = tint)
+                Text("剔除非日常支出后，$label", Modifier.padding(top = 12.dp), color = tint)
             }
         }
     }

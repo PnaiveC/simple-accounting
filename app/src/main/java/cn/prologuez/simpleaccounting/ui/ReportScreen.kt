@@ -54,6 +54,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import cn.prologuez.simpleaccounting.domain.TrendGuides
+import cn.prologuez.simpleaccounting.domain.roundedDivide
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -102,6 +109,7 @@ fun ReportScreen(
     val viewModel: ReportViewModel = viewModel(
         factory = ReportViewModel.factory(
             entryRepository = container.entryRepository,
+            budgetRepository = container.budgetRepository,
             categoryCatalog = container.categoryCatalog,
             tagRepository = container.tagRepository,
         ),
@@ -202,14 +210,16 @@ private fun ReportContent(
                     ),
                 ) {
                     state.comparison?.let { comparison ->
-                        item { ComparisonCard(comparison, state.categories) }
+                        item { ComparisonCard(comparison, state.categories, showAdjusted = state.filters.nonRoutine == null) }
                     }
                     item {
-                        ReportOverviewCard(overview = state.aggregate.overview)
+                        ReportOverviewCard(state.aggregate.overview, state.filters)
                     }
                     item {
                         DailyTrendCard(
                             points = state.aggregate.trend,
+                            guides = state.guides,
+                            type = state.filters.type,
                             periodType = state.period.type,
                         )
                     }
@@ -223,6 +233,7 @@ private fun ReportContent(
                     item {
                         DailyTableCard(
                             rows = state.aggregate.dailyRows,
+                            type = state.filters.type,
                             periodType = state.period.type,
                         )
                     }
@@ -449,39 +460,64 @@ private fun ReportCard(
 }
 
 @Composable
-private fun ReportOverviewCard(overview: ReportOverview) {
-    ReportCard(title = "收支总览") {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            OverviewCell(
-                label = "支出",
-                value = Money.formatCents(overview.expenseCents),
-                color = LocalAppColors.current.expense,
-                modifier = Modifier.weight(1f),
-            )
-            OverviewCell(
-                label = "收入",
-                value = Money.formatCents(overview.incomeCents),
-                color = LocalAppColors.current.income,
-                modifier = Modifier.weight(1f),
-            )
+private fun ReportOverviewCard(overview: ReportOverview, filters: ReportFilters) {
+    val income = filters.type == EntryType.INCOME
+    val name = when (filters.type) {
+        EntryType.INCOME -> "收入"
+        EntryType.EXPENSE -> "支出"
+        null -> "收支"
+    }
+    ReportCard(title = "${name}总览") {
+        if (filters.type != null) {
+            val total = if (income) overview.incomeCents else overview.expenseCents
+            val average = roundedDivide(total, overview.elapsedDays.coerceAtLeast(1).toLong())
+            val color = if (income) LocalAppColors.current.income else LocalAppColors.current.expense
+            Row {
+                OverviewCell("总$name", Money.formatCents(total), Modifier.weight(1f), color)
+                OverviewCell("日均$name", Money.formatCents(average), Modifier.weight(1f), color)
+            }
+            Spacer(Modifier.height(14.dp.scaled()))
+            Row {
+                OverviewCell("最大单笔", Money.formatCents(overview.largestCents), Modifier.weight(1f), color)
+                OverviewCell("笔数", "${overview.count}", Modifier.weight(1f), color)
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                OverviewCell(
+                    label = "支出",
+                    value = Money.formatCents(overview.expenseCents),
+                    color = LocalAppColors.current.expense,
+                    modifier = Modifier.weight(1f),
+                )
+                OverviewCell(
+                    label = "收入",
+                    value = Money.formatCents(overview.incomeCents),
+                    color = LocalAppColors.current.income,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp.scaled()))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                OverviewCell(
+                    label = "结余",
+                    value = signedMoney(overview.balanceCents),
+                    color = if (overview.balanceCents >= 0L) {
+                        LocalAppColors.current.income
+                    } else {
+                        LocalAppColors.current.expense
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                OverviewCell(
+                    label = "日均支出",
+                    value = Money.formatCents(overview.dailyAverageCents),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
-        Spacer(modifier = Modifier.height(14.dp.scaled()))
-        Row(modifier = Modifier.fillMaxWidth()) {
-            OverviewCell(
-                label = "结余",
-                value = signedMoney(overview.balanceCents),
-                color = if (overview.balanceCents >= 0L) {
-                    LocalAppColors.current.income
-                } else {
-                    LocalAppColors.current.expense
-                },
-                modifier = Modifier.weight(1f),
-            )
-            OverviewCell(
-                label = "日均支出",
-                value = Money.formatCents(overview.dailyAverageCents),
-                modifier = Modifier.weight(1f),
-            )
+        if (filters.nonRoutine == null && overview.nonRoutineCount > 0) {
+            Text("其中非日常支出 ${overview.nonRoutineCount} 笔 · ¥${Money.formatCents(overview.nonRoutineCents)}",
+                Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -511,38 +547,71 @@ private fun OverviewCell(
     }
 }
 
+private enum class Guide(val label: String) {
+    MEAN("平均线"), MEDIAN("中位数线"), BUDGET("月预算日均线"), PRIOR("上月同期线"), NONE("无参考线")
+}
+
 @Composable
 private fun DailyTrendCard(
     points: List<ReportTrendPoint>,
     periodType: ReportPeriodType,
+    guides: TrendGuides,
+    type: EntryType?,
 ) {
     val appColors = LocalAppColors.current
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("report", 0) }
+    var preferred by remember { mutableStateOf(prefs.getString("guide", null)) }
+    var expanded by remember { mutableStateOf(false) }
+    val annual = periodType == ReportPeriodType.YEAR
+    val choices = Guide.entries.filterNot { it == Guide.BUDGET && (annual || type == EntryType.INCOME) }
+    val guide = choices.firstOrNull { it.name == preferred && (it != Guide.BUDGET || guides.budget != null) }
+        ?: Guide.MEAN
+    fun label(option: Guide) = if (annual && option == Guide.PRIOR) "上年同期线" else option.label
+    val level = when (guide) {
+        Guide.MEAN -> guides.average
+        Guide.MEDIAN -> guides.median
+        Guide.BUDGET -> guides.budget
+        else -> null
+    }
+    val previous = if (guide == Guide.PRIOR) guides.previous else emptyList()
     val maxAmount = points.maxOfOrNull { maxOf(it.incomeCents, it.expenseCents) } ?: 0L
-    val referenceAmount = reportReferenceLineCents(maxAmount)
-    ReportCard(
-        title = "每日统计",
-        subtitle = if (periodType == ReportPeriodType.YEAR) "年视图按月汇总" else null,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LegendDot("收入", appColors.income)
-            Spacer(modifier = Modifier.width(20.dp.scaled()))
-            LegendDot("支出", appColors.expense)
+    val referenceAmount = reportReferenceLineCents(maxOf(maxAmount, level ?: 0L, previous.maxOrNull() ?: 0L))
+    ReportCard(title = if (annual) "每月统计" else "每日统计") {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (type != EntryType.EXPENSE) LegendDot("收入", appColors.income)
+            if (type != EntryType.INCOME) LegendDot("支出", appColors.expense)
+            Spacer(Modifier.weight(1f))
+            Box {
+                TextButton(onClick = { expanded = true }) { Text("${label(guide)} ▾") }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    choices.forEach { option ->
+                        val disabled = option == Guide.BUDGET && guides.budget == null
+                        DropdownMenuItem(
+                            text = { Text(label(option) + if (disabled) "（未设置）" else "") },
+                            enabled = !disabled,
+                            onClick = {
+                                preferred = option.name
+                                prefs.edit().putString("guide", option.name).apply()
+                                expanded = false
+                            },
+                        )
+                    }
+                }
+            }
         }
-        if (referenceAmount > 0L) {
-            Text(
-                text = "参考线  ¥${Money.formatCents(referenceAmount)}",
-                style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.End,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp.scaled()),
-            )
+        if (guide != Guide.NONE) {
+            val scope = when {
+                guide == Guide.BUDGET -> "全月总预算 ÷ 当月天数"
+                type == EntryType.INCOME -> "收入"
+                else -> "支出"
+            }
+            Text(scope + " · " + label(guide) + (level?.let { "  ¥${Money.formatCents(it)}" } ?: ""),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
         Spacer(modifier = Modifier.height(8.dp.scaled()))
-        if (referenceAmount == 0L) {
+        if (maxAmount == 0L && previous.none { it > 0 }) {
             Box(
                 modifier = Modifier.fillMaxWidth().height(160.dp.scaled()),
                 contentAlignment = Alignment.Center,
@@ -557,6 +626,9 @@ private fun DailyTrendCard(
             DailyTrendChart(
                 points = points,
                 referenceAmountCents = referenceAmount,
+                level = level,
+                previous = previous,
+                peak = maxAmount,
             )
         }
     }
@@ -584,6 +656,9 @@ private fun LegendDot(label: String, color: Color) {
 private fun DailyTrendChart(
     points: List<ReportTrendPoint>,
     referenceAmountCents: Long,
+    level: Long?,
+    previous: List<Long>,
+    peak: Long,
 ) {
     val incomeColor = LocalAppColors.current.income
     val expenseColor = LocalAppColors.current.expense
@@ -595,7 +670,7 @@ private fun DailyTrendChart(
             .height(180.dp.scaled()),
     ) {
         val chartBottom = size.height - 10.dp.toPx()
-        val chartTop = 8.dp.toPx()
+        val chartTop = 22.dp.toPx()
         val chartHeight = chartBottom - chartTop
         val groupWidth = size.width / points.size.coerceAtLeast(1)
         val barWidth = (groupWidth * 0.24f).coerceIn(1.5.dp.toPx(), 7.dp.toPx())
@@ -637,12 +712,32 @@ private fun DailyTrendChart(
             end = Offset(size.width, chartBottom),
             strokeWidth = 1.dp.toPx(),
         )
-        drawLine(
-            color = referenceColor,
-            start = Offset(0f, chartTop),
-            end = Offset(size.width, chartTop),
-            strokeWidth = 1.5.dp.toPx(),
-        )
+        fun y(value: Long) = chartBottom - chartHeight * (value.toFloat() / referenceAmountCents)
+        level?.let {
+            drawLine(referenceColor, Offset(0f, y(it)), Offset(size.width, y(it)), 1.5.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
+        }
+        var last: Offset? = null
+        previous.forEachIndexed { index, value ->
+            val point = Offset(groupWidth * (index + .5f), y(value))
+            last?.let { drawLine(referenceColor, it, point, 1.5.dp.toPx()) }
+            drawCircle(referenceColor, 2.dp.toPx(), point)
+            last = point
+        }
+        if (peak > 0) {
+            val index = points.indexOfFirst { it.incomeCents == peak || it.expenseCents == peak }
+            val income = points[index].incomeCents == peak
+            val x = groupWidth * (index + .5f) + (barWidth / 2 + .8.dp.toPx()) * if (income) -1 else 1
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = (if (income) incomeColor else expenseColor).toArgb()
+                textSize = 11.dp.toPx()
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            val label = "¥${Money.formatCents(peak)}"
+            val half = minOf(paint.measureText(label) / 2, size.width / 2)
+            drawContext.canvas.nativeCanvas.drawText(label, x.coerceIn(half, size.width - half),
+                y(peak) - 5.dp.toPx(), paint)
+        }
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp.scaled()),
@@ -714,7 +809,7 @@ private fun BreakdownCard(
         }
 
         Spacer(modifier = Modifier.height(12.dp.scaled()))
-        Row(
+        if (state.filters.type == null) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
@@ -963,6 +1058,7 @@ private fun ShareRow(
 @Composable
 private fun DailyTableCard(
     rows: List<ReportDailyRow>,
+    type: EntryType?,
     periodType: ReportPeriodType,
 ) {
     val dateFormat = DateTimeFormatter.ofPattern("MM-dd")
@@ -975,9 +1071,9 @@ private fun DailyTableCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TableHeader("日期", Modifier.weight(0.8f))
-            TableHeader("收入", Modifier.weight(1f), TextAlign.End)
-            TableHeader("支出", Modifier.weight(1f), TextAlign.End)
-            TableHeader("结余", Modifier.weight(1f), TextAlign.End)
+            if (type != EntryType.EXPENSE) TableHeader("收入", Modifier.weight(1f), TextAlign.End)
+            if (type != EntryType.INCOME) TableHeader("支出", Modifier.weight(1f), TextAlign.End)
+            if (type == null) TableHeader("结余", Modifier.weight(1f), TextAlign.End)
         }
         HorizontalDivider()
         if (rows.isEmpty()) {
@@ -999,17 +1095,17 @@ private fun DailyTableCard(
                         style = MaterialTheme.typography.bodyMedium.tabularFigures(),
                         modifier = Modifier.weight(0.8f),
                     )
-                    TableAmount(
+                    if (type != EntryType.EXPENSE) TableAmount(
                         text = Money.formatCents(row.incomeCents),
                         color = LocalAppColors.current.income,
                         modifier = Modifier.weight(1f),
                     )
-                    TableAmount(
+                    if (type != EntryType.INCOME) TableAmount(
                         text = Money.formatCents(row.expenseCents),
                         color = LocalAppColors.current.expense,
                         modifier = Modifier.weight(1f),
                     )
-                    TableAmount(
+                    if (type == null) TableAmount(
                         text = signedMoney(row.balanceCents),
                         color = if (row.balanceCents >= 0L) {
                             LocalAppColors.current.income
@@ -1067,6 +1163,7 @@ private fun ReportFilterDialog(
         mutableStateOf(current.minimumAmountCents?.let(Money::formatCentsForInput).orEmpty())
     }
     var selectedCategoryIds by remember { mutableStateOf(current.categoryIds) }
+    var nature by remember { mutableStateOf(current.nonRoutine) }
     var selectedType by remember { mutableStateOf(current.type) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -1102,6 +1199,14 @@ private fun ReportFilterDialog(
                     )
                 }
 
+                if (selectedType == EntryType.EXPENSE) {
+                    Text("支出性质", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChoice("全部", nature == null) { nature = null }
+                        FilterChoice("日常", nature == false) { nature = false }
+                        FilterChoice("非日常", nature == true) { nature = true }
+                    }
+                }
                 Text(
                     text = "金额（仅保留大于该金额的账目）",
                     style = MaterialTheme.typography.labelLarge,
@@ -1190,6 +1295,7 @@ private fun ReportFilterDialog(
                             minimumAmountCents = threshold,
                             categoryIds = selectedCategoryIds,
                             type = selectedType,
+                            nonRoutine = nature.takeIf { selectedType == EntryType.EXPENSE },
                         ),
                     )
                 },
@@ -1248,7 +1354,11 @@ private fun FilterSummaryBar(
     val categoryNames = categories.associate { it.id to it.name }
     val parts = buildList {
         filters.type?.let {
-            add(if (it == EntryType.EXPENSE) "支出" else "收入")
+            add(when (filters.nonRoutine) {
+                true -> "非日常支出"
+                false -> "日常支出"
+                null -> if (it == EntryType.EXPENSE) "支出" else "收入"
+            })
         }
         filters.minimumAmountCents?.let {
             add("金额 > ¥${Money.formatCents(it)}")

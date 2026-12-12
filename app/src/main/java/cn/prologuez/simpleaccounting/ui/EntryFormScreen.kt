@@ -196,7 +196,7 @@ private fun EntryFormContent(
                         FilterChip(
                             selected = state.isOneTimeExpense,
                             onClick = { onOneTimeExpenseChange(!state.isOneTimeExpense) },
-                            label = { Text("一次性支出") },
+                            label = { Text("非日常支出") },
                             enabled = !state.isSaving,
                         )
                     }
