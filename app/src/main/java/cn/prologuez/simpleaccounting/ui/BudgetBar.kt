@@ -60,6 +60,8 @@ import cn.prologuez.simpleaccounting.ui.theme.tabularFigures
  */
 @Composable
 fun BudgetBar(
+    elapsed: Int,
+    days: Int,
     monthLabel: String,
     budgetCents: Long,
     spentCents: Long,
@@ -80,6 +82,8 @@ fun BudgetBar(
         ) {
             if (budgetCents > 0L) {
                 BudgetSummary(
+                    elapsed = elapsed,
+                    days = days,
                     budgetCents = budgetCents,
                     spentCents = spentCents,
                     onClick = { showEditor = true },
@@ -137,6 +141,8 @@ private fun EmptyBudgetEntry(onClick: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BudgetSummary(
+    elapsed: Int,
+    days: Int,
     budgetCents: Long,
     spentCents: Long,
     onClick: () -> Unit,
@@ -158,7 +164,8 @@ private fun BudgetSummary(
     ) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp.scaled())) {
             Text(
-                text = "总预算 ¥${Money.formatCents(budgetCents)}",
+                text = "修改预算  ›",
+                color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.bodyMedium.tabularFigures(),
             )
             Text(
@@ -173,6 +180,12 @@ private fun BudgetSummary(
             color = budgetBarColor(level),
         )
         Spacer(modifier = Modifier.height(6.dp.scaled()))
+        if (elapsed in 1 until days) {
+            Text("时间进度  $elapsed / $days 天 · ${(elapsed * 100 + days / 2) / days}%", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(6.dp))
+            BudgetProgressBar(elapsed.toFloat() / days, LocalAppColors.current.secondaryText)
+            Spacer(Modifier.height(6.dp))
+        }
         Text(
             text = budgetStatusText(remainingCents),
             style = MaterialTheme.typography.bodySmall.tabularFigures(),
@@ -184,7 +197,7 @@ private fun BudgetSummary(
 
 /** 进度条：底色轨道 + 按比例填充，超支时满格。 */
 @Composable
-private fun BudgetProgressBar(
+internal fun BudgetProgressBar(
     fraction: Float,
     color: Color,
 ) {
@@ -214,7 +227,8 @@ private fun BudgetProgressBar(
  * 支持修改、清除，以及在上月设过预算时一键「沿用上月预算」。
  */
 @Composable
-private fun BudgetEditorDialog(
+internal fun BudgetEditorDialog(
+    subject: String = "月度预算",
     monthLabel: String,
     budgetCents: Long,
     previousBudgetCents: Long,
@@ -232,7 +246,7 @@ private fun BudgetEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = "本月预算 · $monthLabel") },
+        title = { Text(text = "$subject · $monthLabel", maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         text = {
             Column(
                 modifier = Modifier
@@ -321,7 +335,7 @@ private fun budgetLevelColor(level: BudgetLevel): Color = when (level) {
 
 /** 进度条颜色：正常主色 / 预警黄 / 超支深橙。 */
 @Composable
-private fun budgetBarColor(level: BudgetLevel): Color = when (level) {
+internal fun budgetBarColor(level: BudgetLevel): Color = when (level) {
     BudgetLevel.NORMAL -> MaterialTheme.colorScheme.primary
     BudgetLevel.LOW -> LocalAppColors.current.budgetLowBar
     BudgetLevel.OVERSPENT -> LocalAppColors.current.budgetOverspent

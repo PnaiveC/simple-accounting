@@ -239,6 +239,45 @@ class HomeViewModelTest {
         assertTrue(catalog.optionsFor(EntryType.EXPENSE).isNotEmpty())
     }
 
+    @Test fun categoryLimitFollowsOnlyItsMonthAndOccurredExpenses() = runBlocking {
+        seed()
+        val id = requireNotNull(catalog.defaultCategoryId(EntryType.EXPENSE))
+        addExpense(september, 1, 2300)
+        addExpense(september, 30, 9000)
+        val vm = homeViewModel()
+        val collector = launch { vm.uiState.collect {} }
+        vm.setBudget(10000)
+        vm.updateCategoryLimit(id, 2000)
+        val state = awaitState(vm) { it.budgetCents == 10000L && it.categoryLimits.any { c -> c.limit == 2000L } }
+        assertEquals(2300L, state.categoryLimits.first().spent)
+        assertEquals(1, state.categoryLimits.first().expenses.size)
+        assertEquals(405L, state.pace.dailyAvailable)
+        vm.showMonth(august)
+        assertTrue(awaitState(vm) { it.month == august && !it.isLoading }.categoryLimits.all { it.limit == 0L })
+        vm.showMonth(september)
+        awaitState(vm) { it.categoryLimits.any { c -> c.limit == 2000L } }
+        vm.updateCategoryLimit(id, null)
+        assertEquals(10000L, awaitState(vm) { it.categoryLimits.all { c -> c.limit == 0L } }.budgetCents)
+        collector.cancel()
+    }
+
+    @Test fun archivedCategoryKeepsItsBudgetUntilCleared() = runBlocking {
+        seed()
+        val id = catalog.add(EntryType.EXPENSE, "早餐")
+        ledger.entries.add(EntryType.EXPENSE, 800L, id, occurredOn = today)
+        val vm = homeViewModel()
+        val collector = launch { vm.uiState.collect {} }
+        vm.updateCategoryLimit(id, 1000)
+        awaitState(vm) { it.categoryLimits.any { c -> c.category.id == id && c.limit == 1000L } }
+        catalog.archive(id)
+        val state = awaitState(vm) { it.categoryLimits.any { c -> c.category.id == id && c.category.isArchived } }
+        assertEquals(800L, state.categoryLimits.single { it.category.id == id }.spent)
+        vm.updateCategoryLimit(id, null)
+        val cleared = awaitState(vm) { it.categoryLimits.none { c -> c.category.id == id } }
+        assertEquals(800L, cleared.totals.expenseCents)
+        collector.cancel()
+    }
+
     private suspend fun addExpense(month: YearMonth, day: Int, cents: Long) {
         // 分类模块自己保证「库里有默认分类」，测试不再手动播种
         val categoryId = requireNotNull(catalog.defaultCategoryId(EntryType.EXPENSE))

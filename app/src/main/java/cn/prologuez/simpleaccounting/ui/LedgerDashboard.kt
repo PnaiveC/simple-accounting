@@ -111,9 +111,14 @@ internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
         }
-        Text(if (state.hasBudget) "${budgetStatusText(remaining)}  ›" else "＋ 设置预算",
-            color = if (state.hasBudget && remaining < 0) LocalAppColors.current.budgetOverspent else colors.primary,
-            style = MaterialTheme.typography.labelLarge)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (state.hasBudget) "${budgetStatusText(remaining)}  ›  " else "＋ 设置预算",
+                color = if (state.hasBudget && remaining < 0) LocalAppColors.current.budgetOverspent else colors.primary,
+                style = MaterialTheme.typography.labelLarge)
+            state.pace.dailyAvailable?.let {
+                Text("明日起日均 ¥${Money.formatCents(it)}", style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
 }
 
@@ -135,11 +140,13 @@ internal fun BudgetGauge(state: HomeUiState) {
                     arc(1f, track)
                     if (spent > 0) arc(budgetUsedFraction(state.budgetCents, spent), tint)
                 }
-                Text(if (remaining < 0) "已超支" else "预算剩余", color = tint)
+                Column(Modifier.fillMaxWidth(.68f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (remaining < 0) "已超支" else "预算剩余", color = tint)
+                    Text("¥${Money.formatCents(remaining)}", color = tint,
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                }
             }
-            Text("¥${Money.formatCents(remaining)}", color = tint,
-                style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            Text("总预算  ¥${Money.formatCents(state.budgetCents)}")
+            Text("总预算  ¥${Money.formatCents(state.budgetCents)}", Modifier.padding(top = 8.dp))
         }
         Text("累计支出  ¥${Money.formatCents(spent)}", Modifier.padding(vertical = 12.dp),
             color = LocalAppColors.current.secondaryText)

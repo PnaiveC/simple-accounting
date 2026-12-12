@@ -1,6 +1,8 @@
 package cn.prologuez.simpleaccounting.ui
 
 import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.domain.Category
+import cn.prologuez.simpleaccounting.domain.budgetPace
 import cn.prologuez.simpleaccounting.domain.InsightScope
 import cn.prologuez.simpleaccounting.domain.Money
 import cn.prologuez.simpleaccounting.domain.MonthTotals
@@ -17,7 +19,16 @@ data class EntryRow(
     val note: String,
     val type: EntryType,
     val amountCents: Long,
+    val categoryId: Long = 0,
 )
+
+data class CategoryLimit(
+    val category: Category,
+    val limit: Long,
+    val expenses: List<EntryRow>,
+) {
+    val spent = expenses.sumOf { it.amountCents }
+}
 
 /** 首页（月度账目）界面状态。 */
 data class HomeUiState(
@@ -33,7 +44,9 @@ data class HomeUiState(
     /** 觉察视图数据；首次加载期间为 null，界面不显示这一行 */
     val insight: SpendingInsight? = null,
     val asOfDate: LocalDate = LocalDate.now(),
+    val categoryLimits: List<CategoryLimit> = emptyList(),
 ) {
+    val pace = budgetPace(month, asOfDate, budgetCents, totals.expenseCents)
     val isEmpty: Boolean get() = !isLoading && rows.isEmpty()
 
     /** 预算已设置才画总额/剩余/进度条，否则走虚线加号入口 */

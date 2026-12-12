@@ -1,6 +1,8 @@
 package cn.prologuez.simpleaccounting.ui
 
 import cn.prologuez.simpleaccounting.domain.EntryRecord
+import cn.prologuez.simpleaccounting.domain.Category
+import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.MoneyFlow
 import cn.prologuez.simpleaccounting.domain.MonthTotals
 import cn.prologuez.simpleaccounting.domain.buildSpendingInsight
@@ -22,25 +24,36 @@ fun buildMonthOverview(
     categoryNames: Map<Long, String> = emptyMap(),
     budgetCents: Long = 0L,
     previousBudgetCents: Long = 0L,
+    categories: List<Category> = emptyList(),
+    limits: Map<Long, Long> = emptyMap(),
 ): HomeUiState {
     val totals = entries.filterNot { it.date.isAfter(today) }.toMonthTotals()
+
+    val rows = entries
+        .sortedWith(compareByDescending<EntryRecord> { it.date }.thenByDescending { it.id })
+        .map { entry ->
+            EntryRow(
+                id = entry.id,
+                categoryId = entry.categoryId,
+                date = entry.date,
+                categoryName = categoryNames[entry.categoryId] ?: UNKNOWN_CATEGORY_NAME,
+                note = entry.note,
+                type = entry.type,
+                amountCents = entry.amountCents,
+            )
+        }
+    val expenses = rows.filter { it.type == EntryType.EXPENSE && it.date <= today }.groupBy { it.categoryId }
 
     return HomeUiState(
         month = month,
         asOfDate = today,
         totals = totals,
-        rows = entries
-            .sortedWith(compareByDescending<EntryRecord> { it.date }.thenByDescending { it.id })
-            .map { entry ->
-                EntryRow(
-                    id = entry.id,
-                    date = entry.date,
-                    categoryName = categoryNames[entry.categoryId] ?: UNKNOWN_CATEGORY_NAME,
-                    note = entry.note,
-                    type = entry.type,
-                    amountCents = entry.amountCents,
-                )
-            },
+        rows = rows,
+        categoryLimits = categories.asSequence()
+            .filter { it.type == EntryType.EXPENSE && (!it.isArchived || it.id in limits) }
+            .sortedWith(compareBy<Category> { it.id !in limits }.thenBy { it.sortOrder }.thenBy { it.id })
+            .map { CategoryLimit(it, limits[it.id] ?: 0L, expenses[it.id].orEmpty()) }
+            .toList(),
         isLoading = false,
         budgetCents = budgetCents,
         previousBudgetCents = previousBudgetCents,

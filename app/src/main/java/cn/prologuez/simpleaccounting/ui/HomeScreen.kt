@@ -111,7 +111,7 @@ private const val FORM_NEW_ENTRY = 0L
  * 有状态入口：当月列表与合计取自 [HomeViewModel]，数据来自本地数据库。
  *
  * 列表交互（见 plan.md）：
- * - 左滑一条 -> 右侧露出「编辑」（黄）/「删除」（红）
+ * - 左滑一条 -> 右侧露出「删除」，点击账目编辑
  * - 长按一条 -> 进入多选态，行右侧出现选择按钮，页面下方出现删除操作条
  *
  * 右滑账目或点击底栏「我的」进入数据与主题设置。
@@ -290,6 +290,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         tab = tab,
         onTab = { tab = it },
         onAction = { dispatch(it) },
+        onLimit = viewModel::updateCategoryLimit,
         onBudgetSave = viewModel::setBudget,
         onBudgetClear = viewModel::clearBudget,
         onBudgetUsePrevious = viewModel::usePreviousMonthBudget,
@@ -345,6 +346,7 @@ private fun HomeContent(
     tab: LedgerTab,
     onTab: (LedgerTab) -> Unit,
     onAction: (MonthListAction) -> Unit,
+    onLimit: (Long, Long?) -> Unit,
     onBudgetSave: (Long) -> Unit,
     onBudgetClear: () -> Unit,
     onBudgetUsePrevious: () -> Unit,
@@ -373,7 +375,6 @@ private fun HomeContent(
                     LedgerTab.REVIEW -> ReportScreen(
                         asOfDate = state.asOfDate,
                         onClose = { navigate(LedgerTab.BOOK) },
-                        ledger = state,
                     )
                     else -> Column {
                         HomeTopBar(
@@ -388,8 +389,11 @@ private fun HomeContent(
                             tab == LedgerTab.BUDGET -> key(state.month) {
                                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                                     BudgetGauge(state)
+                                    BudgetGuidance(state)
                                     BudgetBar(
                                         monthLabel = formatMonthLabel(state.month),
+                                        elapsed = state.pace.elapsed,
+                                        days = state.pace.days,
                                         budgetCents = state.budgetCents,
                                         spentCents = state.totals.expenseCents,
                                         previousBudgetCents = state.previousBudgetCents,
@@ -397,7 +401,7 @@ private fun HomeContent(
                                         onClearBudget = onBudgetClear,
                                         onUsePreviousBudget = onBudgetUsePrevious,
                                     )
-                                    state.visibleInsight?.let { SpendingInsightRow(it, state.month) }
+                                    CategoryBudgets(state, onLimit)
                                 }
                             }
                             else -> key(state.month) {
@@ -1222,6 +1226,7 @@ private fun HomeContentPreview() {
             tab = LedgerTab.BOOK,
             onTab = {},
             onAction = {},
+            onLimit = { _, _ -> },
             onBudgetSave = {},
             onBudgetClear = {},
             onBudgetUsePrevious = {},

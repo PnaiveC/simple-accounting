@@ -51,17 +51,19 @@ class HomeViewModel(
             combine(
                 entryRepository.observeMonth(month),
                 categoryCatalog.observeAllIncludingArchived(),
-                budgetRepository.observeAmount(month),
+                combine(budgetRepository.observeAmount(month), budgetRepository.observeLimits(month), ::Pair),
                 budgetRepository.observeAmount(previousMonth),
                 entryRepository.observeMonth(previousMonth),
-            ) { entries, categories, budgetCents, previousBudgetCents, previousEntries ->
+            ) { entries, categories, budget, previousBudgetCents, previousEntries ->
                 buildMonthOverview(
                     month = month,
                     today = date,
                     entries = entries.toRecords(),
                     previousMonthEntries = previousEntries.toRecords(),
                     categoryNames = categories.associate { it.id to it.name },
-                    budgetCents = budgetCents,
+                    budgetCents = budget.first,
+                    categories = categories,
+                    limits = budget.second,
                     previousBudgetCents = previousBudgetCents,
                 )
             }
@@ -119,6 +121,14 @@ class HomeViewModel(
         write("沿用上月预算失败，请重试") {
             val previous = budgetRepository.amount(month.minusMonths(1))
             if (previous > 0L) budgetRepository.set(month, previous)
+        }
+    }
+
+    fun updateCategoryLimit(id: Long, cents: Long?) {
+        val month = selection.value.month
+        write("更新分类预算失败，请重试") {
+            if (cents == null) budgetRepository.clearLimit(month, id)
+            else budgetRepository.setLimit(month, id, cents)
         }
     }
 
