@@ -11,6 +11,8 @@ import cn.prologuez.simpleaccounting.data.repository.EntryTagLink
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
 import cn.prologuez.simpleaccounting.data.repository.TagRepository
 import cn.prologuez.simpleaccounting.data.toRecord
+import cn.prologuez.simpleaccounting.data.toRecords
+import cn.prologuez.simpleaccounting.domain.EntryRecord
 import cn.prologuez.simpleaccounting.domain.Category
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.ReportAggregate
@@ -41,6 +43,7 @@ data class ReportUiState(
     val categories: List<Category> = emptyList(),
     val tags: List<Tag> = emptyList(),
     val aggregate: ReportAggregate = ReportAggregate(),
+    val comparison: MonthlyComparison? = null,
 ) {
     val selectableCategories: List<Category>
         get() = categories
@@ -78,8 +81,11 @@ class ReportViewModel(
         ::ReportQuery,
     )
         .flatMapLatest { query ->
+            val compare = query.period.type == ReportPeriodType.MONTH && !query.filters.isActive
+            val periodStart = query.period.startDate.toEpochDay()
+            val start = if (compare) query.period.startDate.minusMonths(1) else query.period.startDate
             val loadedData = combine(
-                entryRepository.observeBetween(query.period.startDate, query.period.endDate),
+                entryRepository.observeBetween(start, query.period.endDate),
                 categoryCatalog.observeAllIncludingArchived(),
                 tagRepository.observeAllIncludingArchived(),
                 tagRepository.observeLinksBetween(
@@ -88,7 +94,10 @@ class ReportViewModel(
                 ),
             ) { entries, categories, tags, links ->
                 LoadedReportData(
-                    reportEntries = links.toReportEntries(entries),
+                    reportEntries = links.toReportEntries(
+                        if (compare) entries.filter { it.occurredOn >= periodStart } else entries,
+                    ),
+                    comparisonEntries = if (compare) entries.toRecords() else emptyList(),
                     categories = categories,
                     tags = tags,
                 )
@@ -102,6 +111,7 @@ class ReportViewModel(
                     shareType = selectedType,
                     categories = data.categories,
                     tags = data.tags,
+                    comparison = monthlyComparison(query.period.anchorMonth, asOfDate, data.comparisonEntries),
                     aggregate = buildReport(
                         period = query.period,
                         today = asOfDate,
@@ -192,6 +202,7 @@ class ReportViewModel(
 
 private data class LoadedReportData(
     val reportEntries: List<ReportEntry>,
+    val comparisonEntries: List<EntryRecord>,
     val categories: List<Category>,
     val tags: List<Tag>,
 )

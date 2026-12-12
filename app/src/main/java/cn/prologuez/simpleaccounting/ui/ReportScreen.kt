@@ -91,7 +91,6 @@ import kotlin.math.abs
 
 @Composable
 fun ReportScreen(
-    ledger: HomeUiState,
     asOfDate: LocalDate,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -114,7 +113,6 @@ fun ReportScreen(
 
     BackHandler(onBack = onClose)
     ReportContent(
-        ledger = ledger,
         state = state,
         onClose = onClose,
         onPeriodTypeChange = viewModel::setPeriodType,
@@ -130,7 +128,6 @@ fun ReportScreen(
 
 @Composable
 private fun ReportContent(
-    ledger: HomeUiState,
     state: ReportUiState,
     onClose: () -> Unit,
     onPeriodTypeChange: (ReportPeriodType) -> Unit,
@@ -204,16 +201,8 @@ private fun ReportContent(
                         bottom = 24.dp.scaled(),
                     ),
                 ) {
-                    if (state.period.type == ReportPeriodType.MONTH &&
-                        state.period.anchorMonth == ledger.month && !state.filters.isActive
-                    ) {
-                        ledger.visibleInsight?.let { insight ->
-                            item {
-                                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                                    SpendingInsightRow(insight, ledger.month)
-                                }
-                            }
-                        }
+                    state.comparison?.let { comparison ->
+                        item { ComparisonCard(comparison, state.categories) }
                     }
                     item {
                         ReportOverviewCard(overview = state.aggregate.overview)

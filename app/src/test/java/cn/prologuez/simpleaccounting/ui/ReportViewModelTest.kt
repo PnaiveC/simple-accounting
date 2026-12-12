@@ -46,6 +46,10 @@ class ReportViewModelTest {
         )
         ledger.tags.replaceEntryTags(second, setOf(tripId))
 
+        ledger.entries.add(
+            type = EntryType.EXPENSE, amountCents = 3000L, categoryId = categoryId,
+            occurredOn = LocalDate.of(2026, 9, 18),
+        )
         val viewModel = ReportViewModel(
             entryRepository = ledger.entries,
             categoryCatalog = catalog,
@@ -56,6 +60,11 @@ class ReportViewModelTest {
         val collector = launch { viewModel.uiState.collect { emittedStates += it } }
         awaitState(viewModel) { !it.isLoading && it.aggregate.matchingEntryCount == 2 }
 
+        val comparison = requireNotNull(viewModel.uiState.value.comparison)
+        assertEquals(15000L, comparison.current.last())
+        assertEquals(3000L, comparison.previous.last())
+        assertEquals(categoryId to 12000L, comparison.changes.single())
+        assertEquals(15000L, viewModel.uiState.value.aggregate.overview.expenseCents)
         emittedStates.clear()
         viewModel.setDimension(ReportDimension.TAG)
         val tagState = awaitState(viewModel) {
@@ -71,6 +80,7 @@ class ReportViewModelTest {
                 it.aggregate.matchingEntryCount == 1
         }
         assertEquals(10_000L, filtered.aggregate.overview.expenseCents)
+        assertTrue(filtered.comparison == null)
         collector.cancel()
     }
 
