@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import cn.prologuez.simpleaccounting.data.local.entity.BudgetEntity
+import cn.prologuez.simpleaccounting.data.local.entity.CategoryBudgetEntity
 import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
 import cn.prologuez.simpleaccounting.data.local.entity.EntryEntity
 import cn.prologuez.simpleaccounting.data.local.entity.EntryTagCrossRef
@@ -11,6 +12,11 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
 
 @Dao
 interface LedgerBackupDao {
+    @Query("SELECT * FROM category_budgets ORDER BY yearMonth, categoryId")
+    suspend fun limits(): List<CategoryBudgetEntity>
+    @Query("DELETE FROM category_budgets") suspend fun clearLimits()
+    @Insert suspend fun insertLimits(limits: List<CategoryBudgetEntity>)
+
     @Query("SELECT * FROM entries ORDER BY id") suspend fun entries(): List<EntryEntity>
     @Query("SELECT * FROM categories ORDER BY id") suspend fun categories(): List<CategoryEntity>
     @Query("SELECT * FROM budgets ORDER BY yearMonth") suspend fun budgets(): List<BudgetEntity>

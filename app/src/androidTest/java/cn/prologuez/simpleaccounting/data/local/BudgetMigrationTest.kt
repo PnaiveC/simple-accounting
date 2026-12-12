@@ -81,6 +81,21 @@ class BudgetMigrationTest {
         }
     }
 
+    @Test
+    fun upgradePreservesMonthlyLimitAndStartsWithNoCategoryLimits() {
+        val name = "category-budget-upgrade.db"
+        helper.createDatabase(name, 4).use {
+            it.execSQL("INSERT INTO budgets VALUES ('2026-12', 300000)")
+        }
+        helper.runMigrationsAndValidate(name, 5, true, SimpleAccountingDatabase.MIGRATION_4_5).use { db ->
+            db.query("SELECT amountCents, (SELECT COUNT(*) FROM category_budgets) FROM budgets").use {
+                check(it.moveToFirst())
+                assertEquals(300000L, it.getLong(0))
+                assertEquals(0, it.getInt(1))
+            }
+        }
+    }
+
     private companion object {
         /** 迁移测试用的库名，与正式库区分开 */
         const val TEST_DATABASE = "budget-migration-test.db"
@@ -94,10 +109,11 @@ class BudgetMigrationTest {
             it.execSQL("INSERT INTO entries VALUES (2, 3200, 0, 1, '午饭', 20333, 1000, 1000)")
         }
         helper.runMigrationsAndValidate(
-            name, 4, true,
+            name, 5, true,
             SimpleAccountingDatabase.MIGRATION_1_2,
             SimpleAccountingDatabase.MIGRATION_2_3,
             SimpleAccountingDatabase.MIGRATION_3_4,
+            SimpleAccountingDatabase.MIGRATION_4_5,
         ).use { database ->
             database.query("SELECT amountCents, isOneTimeExpense FROM entries WHERE id = 2").use {
                 check(it.moveToFirst())

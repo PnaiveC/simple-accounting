@@ -13,6 +13,7 @@ import cn.prologuez.simpleaccounting.data.local.dao.EntryTagDao
 import cn.prologuez.simpleaccounting.data.local.dao.LedgerBackupDao
 import cn.prologuez.simpleaccounting.data.local.dao.TagDao
 import cn.prologuez.simpleaccounting.data.local.entity.BudgetEntity
+import cn.prologuez.simpleaccounting.data.local.entity.CategoryBudgetEntity
 import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
 import cn.prologuez.simpleaccounting.data.local.entity.EntryEntity
 import cn.prologuez.simpleaccounting.data.local.entity.EntryTagCrossRef
@@ -23,10 +24,11 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
         EntryEntity::class,
         CategoryEntity::class,
         BudgetEntity::class,
+        CategoryBudgetEntity::class,
         TagEntity::class,
         EntryTagCrossRef::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class SimpleAccountingDatabase : RoomDatabase() {
@@ -96,13 +98,24 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE category_budgets (yearMonth TEXT NOT NULL, categoryId INTEGER NOT NULL, " +
+                        "amountCents INTEGER NOT NULL, PRIMARY KEY(yearMonth, categoryId), " +
+                        "FOREIGN KEY(categoryId) REFERENCES categories(id) ON UPDATE NO ACTION ON DELETE NO ACTION)",
+                )
+                db.execSQL("CREATE INDEX index_category_budgets_categoryId ON category_budgets(categoryId)")
+            }
+        }
+
         fun build(context: Context): SimpleAccountingDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 SimpleAccountingDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

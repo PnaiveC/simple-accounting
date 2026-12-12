@@ -321,6 +321,19 @@ private class InMemoryCategoryRepository(private val state: LedgerState) : Categ
 
 private class InMemoryBudgetRepository(private val state: LedgerState) : BudgetRepository {
 
+    private val limits = MutableStateFlow<Map<Pair<YearMonth, Long>, Long>>(emptyMap())
+    override fun observeLimits(month: YearMonth) = limits.map { all ->
+        all.filterKeys { it.first == month }.mapKeys { it.key.second }
+    }
+
+    override suspend fun setLimit(month: YearMonth, id: Long, cents: Long) {
+        limits.value = limits.value + ((month to id) to cents)
+    }
+
+    override suspend fun clearLimit(month: YearMonth, id: Long) {
+        limits.value = limits.value - (month to id)
+    }
+
     override fun observeAmount(month: YearMonth): Flow<Long> =
         state.budgets.map { it[month.toStorageKey()] ?: 0L }
 

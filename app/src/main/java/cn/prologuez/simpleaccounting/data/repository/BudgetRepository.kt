@@ -2,6 +2,7 @@ package cn.prologuez.simpleaccounting.data.repository
 
 import cn.prologuez.simpleaccounting.data.local.dao.BudgetDao
 import cn.prologuez.simpleaccounting.data.local.entity.BudgetEntity
+import cn.prologuez.simpleaccounting.data.local.entity.CategoryBudgetEntity
 import java.time.YearMonth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -15,6 +16,10 @@ import kotlinx.coroutines.flow.map
  * 生产实现是 [RoomBudgetRepository]；测试用 `app/src/test` 里的内存实现。
  */
 interface BudgetRepository {
+    fun observeLimits(month: YearMonth): Flow<Map<Long, Long>>
+    suspend fun setLimit(month: YearMonth, id: Long, cents: Long)
+    suspend fun clearLimit(month: YearMonth, id: Long)
+
 
     /** 观察某月预算，未设置时发出 0。 */
     fun observeAmount(month: YearMonth): Flow<Long>
@@ -36,6 +41,17 @@ interface BudgetRepository {
 class RoomBudgetRepository(
     private val budgetDao: BudgetDao,
 ) : BudgetRepository {
+
+    override fun observeLimits(month: YearMonth) = budgetDao.observeLimits(month.toStorageKey())
+        .map { rows -> rows.associate { it.categoryId to it.amountCents } }
+
+    override suspend fun setLimit(month: YearMonth, id: Long, cents: Long) {
+        require(cents in 1..cn.prologuez.simpleaccounting.domain.Money.MAX_CENTS)
+        budgetDao.setLimit(CategoryBudgetEntity(month.toStorageKey(), id, cents))
+    }
+
+    override suspend fun clearLimit(month: YearMonth, id: Long) =
+        budgetDao.deleteLimit(month.toStorageKey(), id)
 
     override fun observeAmount(month: YearMonth): Flow<Long> =
         budgetDao.observe(month.toStorageKey()).map { it.readableAmount() }

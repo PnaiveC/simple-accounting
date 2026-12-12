@@ -33,6 +33,22 @@ class BudgetRepositoryTest {
         repository = RoomBudgetRepository(database.budgetDao())
     }
 
+    @Test fun categoryLimitsAreIndependentAndExpenseOnly() = runBlocking {
+        database.ledgerBackupDao().insertCategories(listOf(
+            cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity(1, "吃饭", 0),
+            cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity(2, "工资", 1),
+        ))
+        repository.set(september, 1200)
+        repository.setLimit(september, 1, 350)
+        repository.setLimit(september, 1, 450)
+        assertTrue(runCatching { repository.setLimit(september, 2, 500) }.isFailure)
+        assertEquals(mapOf(1L to 450L), repository.observeLimits(september).first())
+        assertTrue(repository.observeLimits(august).first().isEmpty())
+        repository.clearLimit(september, 1)
+        assertTrue(repository.observeLimits(september).first().isEmpty())
+        assertEquals(1200L, repository.amount(september))
+    }
+
     @After
     fun tearDown() {
         database.close()

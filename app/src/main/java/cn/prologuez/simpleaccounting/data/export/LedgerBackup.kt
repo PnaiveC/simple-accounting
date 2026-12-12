@@ -3,6 +3,7 @@ package cn.prologuez.simpleaccounting.data.export
 import androidx.room.withTransaction
 import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
 import cn.prologuez.simpleaccounting.data.local.entity.BudgetEntity
+import cn.prologuez.simpleaccounting.data.local.entity.CategoryBudgetEntity
 import cn.prologuez.simpleaccounting.data.local.entity.CategoryEntity
 import cn.prologuez.simpleaccounting.data.local.entity.EntryEntity
 import cn.prologuez.simpleaccounting.data.local.entity.EntryTagCrossRef
@@ -22,7 +23,7 @@ class LedgerBackup(private val database: SimpleAccountingDatabase) {
 
     suspend fun export(): ByteArray {
         val snapshot = database.withTransaction {
-            Snapshot(dao.entries(), dao.categories(), dao.budgets(), dao.tags(), dao.links())
+            Snapshot(dao.entries(), dao.categories(), dao.budgets(), dao.tags(), dao.links(), dao.limits())
         }
         return snapshot.encode().toString().toByteArray(Charsets.UTF_8).also {
             require(it.size <= MAX_BYTES) { "账本超过备份文件大小上限" }
@@ -44,11 +45,13 @@ class LedgerBackup(private val database: SimpleAccountingDatabase) {
         require(parser.nextClean() == '\u0000') { "备份文件包含额外数据" }
         snapshot.validate()
         database.withTransaction {
+            dao.clearLimits()
             dao.clearEntries()
             dao.clearCategories()
             dao.clearBudgets()
             dao.clearTags()
             dao.insertCategories(snapshot.categories)
+            dao.insertLimits(snapshot.limits)
             dao.insertEntries(snapshot.entries)
             dao.insertBudgets(snapshot.budgets)
             dao.insertTags(snapshot.tags)
@@ -67,6 +70,7 @@ private data class Snapshot(
     val budgets: List<BudgetEntity>,
     val tags: List<TagEntity>,
     val links: List<EntryTagCrossRef>,
+    val limits: List<CategoryBudgetEntity>,
 ) {
     fun encode() = JSONObject()
         .put("format", FORMAT)
@@ -76,6 +80,7 @@ private data class Snapshot(
         })
         .put("categories", categories.rows { row(id, name, type, sortOrder, isArchived) })
         .put("budgets", budgets.rows { row(yearMonth, amountCents) })
+        .put("categoryBudgets", limits.rows { row(yearMonth, categoryId, amountCents) })
         .put("tags", tags.rows { row(id, name, isArchived) })
         .put("entryTags", links.rows { row(entryId, tagId) })
 
@@ -91,6 +96,11 @@ private data class Snapshot(
         budgets.forEach {
             require(YearMonth.parse(it.yearMonth).toString() == it.yearMonth && it.amountCents in 0..Money.MAX_CENTS)
         }
+        require(limits.distinctBy { it.yearMonth to it.categoryId }.size == limits.size)
+        limits.forEach {
+            require(YearMonth.parse(it.yearMonth).toString() == it.yearMonth)
+            require(categoryById[it.categoryId]?.type == EntryType.EXPENSE.code && it.amountCents in 1..Money.MAX_CENTS)
+        }
         entries.forEach {
             LocalDate.ofEpochDay(it.occurredOn)
             require(it.id > 0 && it.amountCents in 1..Money.MAX_CENTS && it.type in types &&
@@ -102,11 +112,14 @@ private data class Snapshot(
 
     companion object {
         private const val FORMAT = "simple-accounting-ledger"
-        private const val VERSION = 1
+        private const val VERSION = 2
 
         fun decode(root: JSONObject): Snapshot {
-            require(root.getString("format") == FORMAT && root.int("version") == VERSION)
+            require(root.getString("format") == FORMAT && root.int("version") in 1..VERSION)
             return Snapshot(
+                limits = if (root.int("version") == 1) emptyList() else root.rows("categoryBudgets", 3) {
+                    CategoryBudgetEntity(text(0), long(1), long(2))
+                },
                 entries = root.rows("entries", 9) {
                     EntryEntity(long(0), long(1), int(2), long(3), text(4), long(5), long(6), long(7), bool(8))
                 },
