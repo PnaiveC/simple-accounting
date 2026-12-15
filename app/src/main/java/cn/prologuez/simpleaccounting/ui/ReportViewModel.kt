@@ -195,7 +195,7 @@ class ReportViewModel(
     fun setShareType(value: EntryType) {
         shareType.value = value
         if (filters.value.type != null) {
-            filters.value = filters.value.copy(type = value, nonRoutine = null)
+            filters.value = filters.value.copy(type = value, nonRoutine = null, planId = null)
         }
     }
 
@@ -242,6 +242,7 @@ private fun List<EntryTagLink>.toReportEntries(
             id = record.id,
             nonRoutine = record.isOneTimeExpense,
             returnKind = record.returnKind,
+            planId = record.planId,
             type = record.type,
             amountCents = record.amountCents,
             categoryId = record.categoryId,

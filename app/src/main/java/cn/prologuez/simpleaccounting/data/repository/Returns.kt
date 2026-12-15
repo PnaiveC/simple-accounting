@@ -15,7 +15,7 @@ data class ReturnHistory(val original: EntryEntity, val items: List<EntryEntity>
         require(remaining >= 0) { "累计回款不能超过原支出" }
         require(items.all {
             it.refundOf == original.id && it.type == original.type && it.categoryId == original.categoryId &&
-                it.isOneTimeExpense == original.isOneTimeExpense && it.occurredOn >= original.occurredOn &&
+                it.planId == original.planId && it.isOneTimeExpense == original.isOneTimeExpense && it.occurredOn >= original.occurredOn &&
                 it.amountCents > 0 && ReturnKind.entries.any { kind -> kind.code == it.returnKind }
         })
     }

@@ -1,5 +1,10 @@
 package cn.prologuez.simpleaccounting.data.export
 
+import cn.prologuez.simpleaccounting.domain.Plan
+import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.data.repository.EntryDraft
+import cn.prologuez.simpleaccounting.data.repository.RoomEntryFormSaver
+import cn.prologuez.simpleaccounting.data.repository.RoomTagRepository
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,7 +33,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LedgerBackupTest {
     @Test
-    fun `备份恢复后六张表与账目属性一致`() = runBlocking {
+    fun `备份恢复后七张表与账目属性一致`() = runBlocking {
         withDatabase { original ->
             seed(original)
             val bytes = LedgerBackup(original).export()
@@ -74,7 +79,7 @@ class LedgerBackupTest {
             assertTrue(runCatching { backup.restore(json.toString().byteInputStream()) }.isFailure)
             assertArrayEquals(original, backup.export())
             json.remove("categoryBudgets")
-            json.getJSONArray("entries").getJSONArray(0).apply { remove(10); remove(9) }
+            json.getJSONArray("entries").getJSONArray(0).apply { remove(11); remove(10); remove(9) }
             json.put("version", 1)
             backup.restore(json.toString().byteInputStream())
             assertTrue(db.ledgerBackupDao().limits().isEmpty())
@@ -92,7 +97,7 @@ class LedgerBackupTest {
             dao.update(original)
             val backup = LedgerBackup(db)
             val legacy = JSONObject(backup.export().toString(Charsets.UTF_8)).put("version", 2)
-            legacy.getJSONArray("entries").getJSONArray(0).apply { remove(10); remove(9) }
+            legacy.getJSONArray("entries").getJSONArray(0).apply { remove(11); remove(10); remove(9) }
             backup.restore(legacy.toString().byteInputStream())
             assertTrue(runCatching { store.add(original, 10, day.plusDays(1), ReturnKind.REFUND) }.isFailure)
             assertTrue(runCatching { store.add(original, 10, day.minusMonths(2), ReturnKind.REFUND) }.isFailure)
@@ -121,6 +126,50 @@ class LedgerBackupTest {
             assertTrue(runCatching { backup.restore(bad.toString().byteInputStream()) }.isFailure)
             assertArrayEquals(bytes, backup.export())
             repo.delete(store.history(2).items.map { it.id })
+            repo.delete(2L)
+            assertEquals(0, dao.count())
+        }
+    }
+
+    @Test fun plansSurviveEditsLateReturnsAndFailedRestore() = runBlocking {
+        withDatabase { db ->
+            seed(db)
+            val dao = db.entryDao()
+            val backup = LedgerBackup(db)
+            val legacy = JSONObject(backup.export().toString(Charsets.UTF_8)).put("version", 3)
+            legacy.remove("plans")
+            legacy.getJSONArray("entries").getJSONArray(0).remove(11)
+            backup.restore(legacy.toString().byteInputStream())
+            assertEquals(0L, dao.getById(2)?.planId)
+            val date = LocalDate.now().minusDays(2)
+            val day = date.toEpochDay()
+            val trip = Plan(1, "旅行", 10000, day, day, false)
+            dao.insertPlan(trip)
+            val repo = RoomEntryRepository(dao)
+            val saver = RoomEntryFormSaver(db, repo, RoomTagRepository(db.tagDao(), db.entryTagDao()))
+            val draft = EntryDraft(2, EntryType.EXPENSE, 32000, 1, date, "游戏", true, setOf(3), -1)
+            saver.save(draft)
+            assertEquals(-1L, dao.getById(2)?.planId)
+            saver.save(draft.copy(planId = 1))
+            assertTrue(runCatching { saver.save(draft.copy(planId = 1, date = date.plusDays(1))) }.isFailure)
+            assertTrue(runCatching { dao.savePlan(trip.copy(start = day + 1, end = day + 2)) }.isFailure)
+            dao.savePlan(trip.copy(archived = true))
+            val id = Returns(db).add(requireNotNull(dao.getById(2)), 500, LocalDate.now(), ReturnKind.REFUND)
+            assertEquals(1L, dao.getById(id)?.planId)
+            val bytes = backup.export()
+            backup.restore(bytes.inputStream())
+            assertArrayEquals(bytes, backup.export())
+            val bad = JSONObject(bytes.toString(Charsets.UTF_8))
+            val row = bad.getJSONArray("entries").getJSONArray(1)
+            for (invalid in listOf(-1, 999)) {
+                row.put(11, invalid)
+                assertTrue(runCatching { backup.restore(bad.toString().byteInputStream()) }.isFailure)
+            }
+            row.put(11, 1)
+            bad.getJSONArray("plans").getJSONArray(0).put(6, 1)
+            assertTrue(runCatching { backup.restore(bad.toString().byteInputStream()) }.isFailure)
+            assertArrayEquals(bytes, backup.export())
+            repo.delete(id)
             repo.delete(2L)
             assertEquals(0, dao.count())
         }

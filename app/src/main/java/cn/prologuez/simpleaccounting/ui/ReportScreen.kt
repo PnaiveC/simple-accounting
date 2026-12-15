@@ -610,7 +610,7 @@ private fun DailyTrendCard(
         }
         if (guide != Guide.NONE) {
             val scope = when {
-                guide == Guide.BUDGET -> "全月总预算 ÷ 当月天数"
+                guide == Guide.BUDGET -> "月生活费预算 ÷ 当月天数"
                 type == EntryType.INCOME -> "收入"
                 else -> "支出"
             }
@@ -1170,6 +1170,7 @@ private fun ReportFilterDialog(
         mutableStateOf(current.minimumAmountCents?.let(Money::formatCentsForInput).orEmpty())
     }
     var selectedCategoryIds by remember { mutableStateOf(current.categoryIds) }
+    var planId by remember { mutableStateOf(current.planId) }
     var nature by remember { mutableStateOf(current.nonRoutine) }
     var selectedType by remember { mutableStateOf(current.type) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1207,6 +1208,7 @@ private fun ReportFilterDialog(
                 }
 
                 if (selectedType == EntryType.EXPENSE) {
+                    PlanPicker(planId, null) { planId = it }
                     Text("支出性质", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChoice("全部", nature == null) { nature = null }
@@ -1302,6 +1304,7 @@ private fun ReportFilterDialog(
                             minimumAmountCents = threshold,
                             categoryIds = selectedCategoryIds,
                             type = selectedType,
+                            planId = planId.takeIf { selectedType == EntryType.EXPENSE },
                             nonRoutine = nature.takeIf { selectedType == EntryType.EXPENSE },
                         ),
                     )
@@ -1359,7 +1362,9 @@ private fun FilterSummaryBar(
     categories: List<Category>,
 ) {
     val categoryNames = categories.associate { it.id to it.name }
+    val planLabel = filters.planId?.let { planName(it) }
     val parts = buildList {
+        planLabel?.let { add(it) }
         filters.type?.let {
             add(when (filters.nonRoutine) {
                 true -> "非日常支出"

@@ -21,6 +21,7 @@ fun EntryEntity.toRecord(): EntryRecord = EntryRecord(
     updatedAtMillis = updatedAt,
     isOneTimeExpense = isOneTimeExpense,
     refundOf = refundOf,
+    planId = planId,
     returnKind = returnKind?.let { cn.prologuez.simpleaccounting.domain.ReturnKind.fromCode(it) },
 )
 

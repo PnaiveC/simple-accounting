@@ -94,6 +94,7 @@ fun EntryFormScreen(
         onCategorySelect = viewModel::onCategorySelect,
         onTagToggle = viewModel::onTagToggle,
         onOneTimeExpenseChange = viewModel::onOneTimeExpenseChange,
+        onPlan = viewModel::selectPlan,
         onNoteChange = viewModel::onNoteChange,
         onDateChange = viewModel::onDateChange,
         onToday = viewModel::onToday,
@@ -118,6 +119,7 @@ private fun EntryFormContent(
     onCategorySelect: (Long) -> Unit,
     onTagToggle: (Long) -> Unit,
     onOneTimeExpenseChange: (Boolean) -> Unit,
+    onPlan: (Long) -> Unit = {},
     onNoteChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
     onToday: () -> Unit,
@@ -170,6 +172,7 @@ private fun EntryFormContent(
                     TextButton(onClick = onReturn, enabled = !state.isSaving) { Text("退款 / 报销 / 垫付收回 ›") }
                 }
                 AmountSection(state = state, onTypeChange = onTypeChange)
+                if (state.type == EntryType.EXPENSE && state.planId > 0) PlanWarning(state)
                 CategorySection(
                     state = state,
                     onCategorySelect = onCategorySelect,
@@ -199,6 +202,7 @@ private fun EntryFormContent(
                         Text(if (state.selectedTagIds.isEmpty()) "标签" else "标签 · ${state.selectedTagIds.size}")
                     }
                     if (state.type == EntryType.EXPENSE && !state.isLoading) {
+                        PlanPicker(state.planId, state.date) { onPlan(requireNotNull(it)) }
                         FilterChip(
                             selected = state.isOneTimeExpense,
                             onClick = { onOneTimeExpenseChange(!state.isOneTimeExpense) },

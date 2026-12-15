@@ -28,4 +28,5 @@ data class EntryRecord(
     val isOneTimeExpense: Boolean = false,
     val refundOf: Long? = null,
     val returnKind: ReturnKind? = null,
+    val planId: Long = 0,
 )

@@ -89,7 +89,7 @@ internal fun MonthTotals.balanceLabel() =
 @Composable
 internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val spent = state.totals.budgetSpent
+    val spent = state.living.budgetSpent
     val remaining = state.budgetCents - spent
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
         .background(colors.primaryContainer).clickable(onClick = openBudget).padding(16.dp)) {
@@ -115,7 +115,7 @@ internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (state.hasBudget) "${budgetStatusText(remaining)}  ›  " else "＋ 设置预算",
+            Text(if (state.hasBudget) "生活费 · ${budgetStatusText(remaining)}  ›  " else "＋ 设置预算",
                 color = if (state.hasBudget && remaining < 0) LocalAppColors.current.budgetOverspent else colors.primary,
                 style = MaterialTheme.typography.labelLarge)
             state.pace.dailyAvailable?.let {
@@ -127,7 +127,7 @@ internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
 
 @Composable
 internal fun BudgetGauge(state: HomeUiState) {
-    val spent = state.totals.budgetSpent
+    val spent = state.living.budgetSpent
     val remaining = state.budgetCents - spent
     val tint = if (remaining < 0) LocalAppColors.current.budgetOverspent else MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceVariant
@@ -149,11 +149,11 @@ internal fun BudgetGauge(state: HomeUiState) {
                         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
             }
-            Text("总预算  ¥${Money.formatCents(state.budgetCents)}", Modifier.padding(top = 8.dp))
+            Text("月生活费  ¥${Money.formatCents(state.budgetCents)}", Modifier.padding(top = 8.dp))
         }
         if (state.totals.returnedCents > 0) {
-            Text("到账月净支出 ${netText(state.totals.netCents)}", style = MaterialTheme.typography.bodyMedium)
-            Text("回款已抵扣，最多恢复至原预算", style = MaterialTheme.typography.bodySmall)
+            Text("生活费净支出 ${netText(state.living.netCents)}", style = MaterialTheme.typography.bodyMedium)
+            Text("回款按原单归属抵扣", style = MaterialTheme.typography.bodySmall)
         }
         Text("预算已用  ¥${Money.formatCents(spent)}", Modifier.padding(vertical = 12.dp),
             color = LocalAppColors.current.secondaryText)

@@ -14,6 +14,7 @@ data class EntryDraft(
     val note: String,
     val isOneTimeExpense: Boolean,
     val tagIds: Set<Long>,
+    val planId: Long = 0,
 )
 
 fun interface EntryFormSaver {
@@ -26,6 +27,15 @@ class RoomEntryFormSaver(
     private val tags: TagRepository,
 ) : EntryFormSaver {
     override suspend fun save(draft: EntryDraft) = database.withTransaction {
+        val dao = database.entryDao()
+        val planId = if (draft.type == EntryType.EXPENSE) draft.planId else 0L
+        if (planId != 0L && planId != -1L) {
+            val plan = dao.plans().find { it.id == planId }
+            require(plan != null && plan.covers(draft.date.toEpochDay()) &&
+                (!plan.archived || draft.entryId?.let { dao.getById(it)?.planId } == planId)) {
+                "预算已归档或日期越界，请重新选择"
+            }
+        }
         val id = if (draft.entryId == null) {
             entries.add(
                 draft.type, draft.amountCents, draft.categoryId, draft.date, draft.note,
@@ -38,6 +48,7 @@ class RoomEntryFormSaver(
             )
             draft.entryId
         }
+        dao.assign(id, planId)
         tags.replaceEntryTags(id, draft.tagIds)
     }
 }

@@ -1,5 +1,7 @@
 package cn.prologuez.simpleaccounting.data.export
 
+import cn.prologuez.simpleaccounting.domain.Plan
+import cn.prologuez.simpleaccounting.domain.validatePlans
 import androidx.room.withTransaction
 import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
 import cn.prologuez.simpleaccounting.data.local.entity.BudgetEntity
@@ -23,7 +25,7 @@ class LedgerBackup(private val database: SimpleAccountingDatabase) {
 
     suspend fun export(): ByteArray {
         val snapshot = database.withTransaction {
-            Snapshot(dao.entries(), dao.categories(), dao.budgets(), dao.tags(), dao.links(), dao.limits())
+            Snapshot(dao.entries(), dao.categories(), dao.budgets(), dao.tags(), dao.links(), dao.limits(), dao.plans())
         }
         return snapshot.encode().toString().toByteArray(Charsets.UTF_8).also {
             require(it.size <= MAX_BYTES) { "账本超过备份文件大小上限" }
@@ -49,6 +51,8 @@ class LedgerBackup(private val database: SimpleAccountingDatabase) {
             dao.clearEntries()
             dao.clearCategories()
             dao.clearBudgets()
+            dao.clearPlans()
+            dao.insertPlans(snapshot.plans)
             dao.clearTags()
             dao.insertCategories(snapshot.categories)
             dao.insertLimits(snapshot.limits)
@@ -71,12 +75,14 @@ private data class Snapshot(
     val tags: List<TagEntity>,
     val links: List<EntryTagCrossRef>,
     val limits: List<CategoryBudgetEntity>,
+    val plans: List<Plan>,
 ) {
     fun encode() = JSONObject()
+        .put("plans", plans.rows { row(id, name, cents, start, end, annual, parent, archived) })
         .put("format", FORMAT)
         .put("version", VERSION)
         .put("entries", entries.rows {
-            row(id, amountCents, type, categoryId, note, occurredOn, createdAt, updatedAt, isOneTimeExpense, refundOf ?: 0L, returnKind ?: 0)
+            row(id, amountCents, type, categoryId, note, occurredOn, createdAt, updatedAt, isOneTimeExpense, refundOf ?: 0L, returnKind ?: 0, planId)
         })
         .put("categories", categories.rows { row(id, name, type, sortOrder, isArchived) })
         .put("budgets", budgets.rows { row(yearMonth, amountCents) })
@@ -86,6 +92,12 @@ private data class Snapshot(
 
     fun validate() {
         val categoryById = categories.associateBy { it.id }
+        validatePlans(plans)
+        val index = plans.associateBy { it.id }
+        entries.forEach {
+            require(it.planId == 0L || (it.type == EntryType.EXPENSE.code && (it.planId == -1L ||
+                requireNotNull(index[it.planId]).let { p -> it.refundOf != null || p.covers(it.occurredOn) })))
+        }
         val entryIds = entries.map { it.id }.toSet()
         val tagIds = tags.map { it.id }.toSet()
         require(categoryById.size == categories.size && entryIds.size == entries.size && tagIds.size == tags.size)
@@ -116,18 +128,22 @@ private data class Snapshot(
 
     companion object {
         private const val FORMAT = "simple-accounting-ledger"
-        private const val VERSION = 3
+        private const val VERSION = 4
 
         fun decode(root: JSONObject): Snapshot {
             require(root.getString("format") == FORMAT && root.int("version") in 1..VERSION)
             return Snapshot(
+                plans = if (root.int("version") < 4) emptyList() else root.rows("plans", 8) {
+                    Plan(long(0), text(1), long(2), long(3), long(4), bool(5), long(6), bool(7))
+                },
                 limits = if (root.int("version") == 1) emptyList() else root.rows("categoryBudgets", 3) {
                     CategoryBudgetEntity(text(0), long(1), long(2))
                 },
-                entries = root.rows("entries", if (root.int("version") == 3) 11 else 9) {
+                entries = root.rows("entries", when (root.int("version")) { 4 -> 12; 3 -> 11; else -> 9 }) {
                     EntryEntity(long(0), long(1), int(2), long(3), text(4), long(5), long(6), long(7), bool(8),
-                        if (length() == 11) long(9).takeUnless { it == 0L } else null,
-                        if (length() == 11) int(10).takeUnless { it == 0 } else null)
+                        if (length() >= 11) long(9).takeUnless { it == 0L } else null,
+                        if (length() >= 11) int(10).takeUnless { it == 0 } else null,
+                        if (length() == 12) long(11) else 0L)
                 },
                 categories = root.rows("categories", 5) {
                     CategoryEntity(long(0), text(1), int(2), int(3), bool(4))

@@ -122,6 +122,15 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     val container = remember(context) {
         (context.applicationContext as SimpleAccountingApp).container
     }
+    val plans by remember(container) { container.planDao.observePlans() }.collectAsState(emptyList())
+    androidx.compose.runtime.CompositionLocalProvider(LocalPlans provides plans, LocalPlanDao provides container.planDao) {
+        LedgerScreen(container, modifier)
+    }
+}
+
+@Composable
+private fun LedgerScreen(container: cn.prologuez.simpleaccounting.di.AppContainer, modifier: Modifier) {
+    val context = LocalContext.current
     val viewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.factory(
             entryRepository = container.entryRepository,
@@ -316,7 +325,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
                 isExporting = true
                 scope.launch {
                     try {
-                        val csv = settingsViewModel.buildCsv()
+                        val csv = settingsViewModel.buildCsv(container.planDao.plans())
                         val file = withContext(Dispatchers.IO) { container.csvExporter.writeToCache(csv) }
                         context.startActivity(container.csvExporter.shareChooser(file))
                     } catch (error: CancellationException) {
@@ -402,6 +411,7 @@ private fun HomeContent(
                             state.isLoading -> LoadingSkeleton()
                             tab == LedgerTab.BUDGET -> key(state.month) {
                                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                                    Text("月生活费", style = MaterialTheme.typography.titleLarge)
                                     BudgetGauge(state)
                                     BudgetGuidance(state)
                                     BudgetBar(
@@ -409,12 +419,13 @@ private fun HomeContent(
                                         elapsed = state.pace.elapsed,
                                         days = state.pace.days,
                                         budgetCents = state.budgetCents,
-                                        spentCents = state.totals.budgetSpent,
+                                        spentCents = state.living.budgetSpent,
                                         previousBudgetCents = state.previousBudgetCents,
                                         onSaveBudget = onBudgetSave,
                                         onClearBudget = onBudgetClear,
                                         onUsePreviousBudget = onBudgetUsePrevious,
                                     )
+                                    PlanSection(state)
                                     CategoryBudgets(state, onLimit)
                                 }
                             }
@@ -716,6 +727,7 @@ private fun EntryRowItem(
                 Spacer(modifier = Modifier.width(10.dp.scaled()))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = row.categoryName, style = MaterialTheme.typography.bodyLarge)
+                    if (row.planId != 0L) Text(planName(row.planId), style = MaterialTheme.typography.labelSmall)
                     if (row.note.isNotBlank()) {
                         Text(
                             text = row.note,

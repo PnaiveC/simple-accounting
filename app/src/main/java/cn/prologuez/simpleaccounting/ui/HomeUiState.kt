@@ -21,6 +21,7 @@ data class EntryRow(
     val amountCents: Long,
     val categoryId: Long = 0,
     val refundOf: Long? = null,
+    val planId: Long = 0,
 )
 
 data class CategoryLimit(
@@ -47,8 +48,9 @@ data class HomeUiState(
     val insight: SpendingInsight? = null,
     val asOfDate: LocalDate = LocalDate.now(),
     val categoryLimits: List<CategoryLimit> = emptyList(),
+    val living: MonthTotals = totals,
 ) {
-    val pace = budgetPace(month, asOfDate, budgetCents, totals.budgetSpent)
+    val pace = budgetPace(month, asOfDate, budgetCents, living.budgetSpent)
     val isEmpty: Boolean get() = !isLoading && rows.isEmpty()
 
     /** 预算已设置才画总额/剩余/进度条，否则走虚线加号入口 */

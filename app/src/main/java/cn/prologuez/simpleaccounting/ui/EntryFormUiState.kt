@@ -91,6 +91,8 @@ data class EntryFormUiState(
     val tagError: String? = null,
     val errorMessage: String? = null,
     val isOneTimeExpense: Boolean = false,
+    val planId: Long = 0,
+    val editingId: Long? = null,
     val isSaving: Boolean = false,
 ) {
     /** 输入换算成的分数；空或非法时为 null。 */

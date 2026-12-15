@@ -34,6 +34,7 @@ fun buildMonthOverview(
         .map { entry ->
             EntryRow(
                 id = entry.id,
+                planId = entry.planId,
                 refundOf = entry.refundOf,
                 categoryId = entry.categoryId,
                 date = entry.date,
@@ -43,12 +44,13 @@ fun buildMonthOverview(
                 amountCents = entry.amountCents,
             )
         }
-    val expenses = rows.filter { it.type == EntryType.EXPENSE && it.date <= today }.groupBy { it.categoryId }
+    val expenses = rows.filter { it.planId == 0L && it.type == EntryType.EXPENSE && it.date <= today }.groupBy { it.categoryId }
 
     return HomeUiState(
         month = month,
         asOfDate = today,
         totals = totals,
+        living = entries.filter { it.planId == 0L && it.date <= today }.toMonthTotals(),
         rows = rows,
         categoryLimits = categories.asSequence()
             .filter { it.type == EntryType.EXPENSE && (!it.isArchived || it.id in limits || expenses[it.id]?.any { row -> row.refundOf != null } == true) }

@@ -32,6 +32,7 @@ class AppContainer(context: Context) {
         RoomEntryRepository(database.entryDao())
     }
 
+    val planDao by lazy { database.entryDao() }
     val entryFormSaver by lazy { RoomEntryFormSaver(database, entryRepository, tagRepository) }
 
     val returns by lazy { cn.prologuez.simpleaccounting.data.repository.Returns(database) }

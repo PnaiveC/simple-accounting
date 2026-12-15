@@ -69,7 +69,7 @@ internal fun CategoryBudgets(state: HomeUiState, update: (Long, Long?) -> Unit) 
     HorizontalDivider()
     Text("分类预算", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold)
-    Text("分类预算与总预算独立，点分类查看支出。", color = LocalAppColors.current.secondaryText,
+    Text("分类限额只统计月生活费，点分类查看明细。", color = LocalAppColors.current.secondaryText,
         style = MaterialTheme.typography.bodySmall)
     state.categoryLimits.forEach { item ->
         val category = item.category

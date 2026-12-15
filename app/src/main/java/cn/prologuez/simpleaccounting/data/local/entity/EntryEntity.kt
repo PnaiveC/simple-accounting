@@ -29,4 +29,5 @@ data class EntryEntity(
     @ColumnInfo(defaultValue = "0") val isOneTimeExpense: Boolean = false,
     val refundOf: Long? = null,
     val returnKind: Int? = null,
+    @ColumnInfo(defaultValue = "0") val planId: Long = 0,
 )

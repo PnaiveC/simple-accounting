@@ -10,7 +10,7 @@ import java.time.format.DateTimeFormatter
  */
 object EntryCsv {
 
-    const val HEADER: String = "日期,类型,分类,描述,金额"
+    const val HEADER: String = "日期,类型,分类,描述,金额,预算归属"
     const val UNKNOWN_CATEGORY_NAME: String = "未分类"
 
     private val DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -19,6 +19,7 @@ object EntryCsv {
         entries: List<EntryRecord>,
         categoryNames: Map<Long, String>,
         unknownCategoryName: String = UNKNOWN_CATEGORY_NAME,
+        plans: List<Plan> = emptyList(),
     ): String {
         val lines = entries
             .sortedWith(compareBy<EntryRecord> { it.date }.thenBy { it.id })
@@ -29,6 +30,8 @@ object EntryCsv {
                     categoryNames[entry.categoryId] ?: unknownCategoryName,
                     entry.refundOf?.let { "原支出 #$it" } ?: entry.note,
                     entry.signedAmountText(),
+                    if (entry.type == EntryType.INCOME) "" else if (entry.planId > 0)
+                        "#${entry.planId} ${plans.label(entry.planId)}" else plans.label(entry.planId),
                 ).joinToString(",") { it.csvField() }
             }
 

@@ -1,5 +1,7 @@
 package cn.prologuez.simpleaccounting.data.local.dao
 
+import cn.prologuez.simpleaccounting.domain.Plan
+import cn.prologuez.simpleaccounting.domain.validatePlans
 import androidx.room.Transaction
 import androidx.room.Dao
 import androidx.room.Insert
@@ -10,6 +12,33 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EntryDao {
+    @Query("SELECT * FROM plans ORDER BY start DESC, id")
+    fun observePlans(): Flow<List<Plan>>
+
+    @Query("SELECT * FROM entries WHERE planId > 0 ORDER BY occurredOn DESC, id DESC")
+    fun observePlanned(): Flow<List<EntryEntity>>
+
+    @Query("SELECT * FROM plans")
+    suspend fun plans(): List<Plan>
+
+    @Insert suspend fun insertPlan(plan: Plan): Long
+    @Update suspend fun updatePlan(plan: Plan): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM entries WHERE planId = :id AND refundOf IS NULL AND occurredOn NOT BETWEEN :first AND :last)")
+    suspend fun outside(id: Long, first: Long, last: Long): Boolean
+
+    @Transaction
+    suspend fun savePlan(plan: Plan) {
+        if (plan.id == 0L) insertPlan(plan) else {
+            require(!outside(plan.id, plan.start, plan.end)) { "已有支出超出新周期，请先调整归属" }
+            require(updatePlan(plan) == 1)
+        }
+        validatePlans(plans())
+    }
+
+    @Query("UPDATE entries SET planId = :planId WHERE id = :id")
+    suspend fun assign(id: Long, planId: Long)
+
     @Query("SELECT * FROM entries WHERE refundOf = :id ORDER BY occurredOn DESC, id DESC")
     suspend fun returnsFor(id: Long): List<EntryEntity>
 

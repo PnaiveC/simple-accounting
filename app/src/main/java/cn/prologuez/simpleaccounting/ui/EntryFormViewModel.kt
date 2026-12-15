@@ -64,6 +64,7 @@ class EntryFormViewModel(
         val categoryId: Long?,
         val tagIds: LongArray,
         val oneTime: Boolean,
+        val planId: Long,
     ) : Serializable
 
     /**
@@ -97,6 +98,7 @@ class EntryFormViewModel(
         val now = today()
         _state.value = EntryFormUiState(
             isEditing = targetEntryId != null,
+            editingId = targetEntryId,
             isLoading = true,
             date = if (targetEntryId == null) minOf(defaultDate, now) else now,
             today = now,
@@ -138,6 +140,7 @@ class EntryFormViewModel(
                 amountInput = snapshot?.amount
                     ?: entry?.let { record -> Money.formatCentsForInput(record.amountCents) }.orEmpty(),
                 note = snapshot?.note ?: entry?.note.orEmpty(),
+                planId = snapshot?.planId ?: entry?.planId ?: 0L,
                 isOneTimeExpense = type == EntryType.EXPENSE &&
                     (snapshot?.oneTime ?: entry?.isOneTimeExpense ?: false),
                 date = date?.let(LocalDate::ofEpochDay) ?: it.date,
@@ -237,6 +240,8 @@ class EntryFormViewModel(
         edit { it.copy(note = note) }
     }
 
+    fun selectPlan(id: Long) = edit { it.copy(planId = id) }
+
     fun onOneTimeExpenseChange(marked: Boolean) {
         edit { it.copy(isOneTimeExpense = it.type == EntryType.EXPENSE && marked) }
     }
@@ -317,7 +322,7 @@ class EntryFormViewModel(
         savedState[DRAFT_KEY] = SavedDraft(
             entryId, state.type.code, state.amountInput, state.note,
             state.date.toEpochDay(), state.selectedCategoryId, state.selectedTagIds.toLongArray(),
-            state.isOneTimeExpense,
+            state.isOneTimeExpense, state.planId,
         )
     }
 
@@ -339,6 +344,7 @@ class EntryFormViewModel(
             note = current.note.trim(),
             isOneTimeExpense = current.isOneTimeExpense,
             tagIds = current.selectedTagIds,
+            planId = if (current.type == EntryType.EXPENSE) current.planId else 0L,
         )
         _state.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
@@ -347,7 +353,11 @@ class EntryFormViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                val message = if (error.message == "请先删除关联回款") "原单已有回款，请先删除关联回款再编辑" else "保存失败，请重试"
+                val message = when (error.message) {
+                    "请先删除关联回款" -> "原单已有回款，请先删除关联回款再编辑"
+                    "预算已归档或日期越界，请重新选择" -> error.message
+                    else -> "保存失败，请重试"
+                }
                 _state.update { it.copy(isSaving = false, errorMessage = message) }
                 return@launch
             }

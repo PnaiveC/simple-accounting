@@ -51,20 +51,23 @@ data class ReportFilters(
     val categoryIds: Set<Long> = emptySet(),
     val type: EntryType? = null,
     val nonRoutine: Boolean? = null,
+    val planId: Long? = null,
 ) {
     init { require(nonRoutine == null || type == EntryType.EXPENSE) }
 
     val isActive: Boolean
-        get() = minimumAmountCents != null || categoryIds.isNotEmpty() || type != null
+        get() = planId != null || minimumAmountCents != null || categoryIds.isNotEmpty() || type != null
 
     val activeCount: Int
         get() = listOf(
             minimumAmountCents != null,
             categoryIds.isNotEmpty(),
             type != null,
+            planId != null,
         ).count { it }
 
     fun matches(entry: ReportEntry): Boolean {
+        if (planId != null && (entry.type != EntryType.EXPENSE || entry.planId != planId)) return false
         if (minimumAmountCents != null && entry.amountCents <= minimumAmountCents) return false
         if (categoryIds.isNotEmpty() && entry.categoryId !in categoryIds) return false
         if (type != null && entry.type != type) return false
@@ -82,6 +85,7 @@ data class ReportEntry(
     val tagIds: Set<Long>,
     val nonRoutine: Boolean = false,
     val returnKind: ReturnKind? = null,
+    val planId: Long = 0,
 )
 
 data class ReportOverview(
@@ -328,7 +332,7 @@ fun trendGuides(
     return TrendGuides(
         average = roundedDivide(amounts.sum(), amounts.size.toLong()),
         median = low + roundedDivide(high - low, 2L),
-        budget = if (monthly && !income && monthlyBudget > 0)
+        budget = if (monthly && !income && (filters.planId ?: 0L) == 0L && monthlyBudget > 0)
             roundedDivide(monthlyBudget, period.anchorMonth.lengthOfMonth().toLong()) else null,
         previous = values.toList(),
     )

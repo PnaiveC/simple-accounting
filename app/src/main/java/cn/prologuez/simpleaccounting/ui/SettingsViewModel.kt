@@ -36,10 +36,10 @@ class SettingsViewModel(
     }
 
     /** 导出全部账目；分类名含已归档分类，避免历史账目显示成「未分类」。 */
-    suspend fun buildCsv(): String {
+    suspend fun buildCsv(plans: List<cn.prologuez.simpleaccounting.domain.Plan> = emptyList()): String {
         val entries = entryRepository.getAll().toRecords()
         val categoryNames = categoryCatalog.namesIncludingArchived()
-        return EntryCsv.build(entries = entries, categoryNames = categoryNames)
+        return EntryCsv.build(entries = entries, categoryNames = categoryNames, plans = plans)
     }
 
     companion object {
