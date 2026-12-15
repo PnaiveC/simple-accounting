@@ -1,6 +1,7 @@
 package cn.prologuez.simpleaccounting.data.local.dao
 
 import cn.prologuez.simpleaccounting.domain.Plan
+import cn.prologuez.simpleaccounting.domain.Scene
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
@@ -13,6 +14,10 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
 
 @Dao
 interface LedgerBackupDao {
+    @Query("SELECT * FROM scenes ORDER BY 1, 2") suspend fun scenes(): List<Scene>
+    @Query("DELETE FROM scenes") suspend fun clearScenes()
+    @Insert suspend fun insertScenes(rows: List<Scene>)
+
     @Query("SELECT * FROM plans ORDER BY id") suspend fun plans(): List<Plan>
     @Query("DELETE FROM plans") suspend fun clearPlans()
     @Insert suspend fun insertPlans(plans: List<Plan>)

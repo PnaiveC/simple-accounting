@@ -87,6 +87,7 @@ internal fun PlanSection(state: HomeUiState) {
     var all by remember { mutableStateOf(false) }
     val first = state.month.atDay(1)
     val last = state.month.atEndOfMonth()
+    val scenes by remember(dao, state.month) { dao.observeScenes(state.month.toString()) }.collectAsState(emptyList())
     val monthly = state.rows.filter { it.type == EntryType.EXPENSE && it.date <= state.asOfDate }
     listOf(0L, -1L).forEach { id ->
         val rows = monthly.filter { it.planId == id }
@@ -130,6 +131,9 @@ internal fun PlanSection(state: HomeUiState) {
                             Text("预留不足，影响 ${balance.reserved.keys.joinToString()}，仍可记账", color = MaterialTheme.colorScheme.error)
                     }
                     TextButton(onClick = { editing = plan }) { Text("编辑预算") }
+                    if (!plan.annual && plan.start <= last.toEpochDay() && plan.end >= first.toEpochDay()) {
+                        SceneButton(plan, state, scenes.find { it.planId == plan.id }, dao)
+                    }
                     Details("累计明细", balance.rows.size) {
                         balance.rows.forEach {
                             val value = if (it.refundOf == null) -it.amountCents else it.amountCents
@@ -204,7 +208,7 @@ private fun PlanEditor(plan: Plan, plans: List<Plan>, dao: EntryDao, close: () -
                             throw e
                         } catch (e: Exception) {
                             saving = false
-                            error = e.message?.takeIf { it.startsWith("已有支出") }
+                            error = e.message?.takeIf { it.startsWith("已有支出") || it.startsWith("请先修改") }
                                 ?: "保存失败，请检查上下级周期、两级限制及下级归档状态"
                         }
                     }

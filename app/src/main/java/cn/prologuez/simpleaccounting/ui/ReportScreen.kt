@@ -209,6 +209,9 @@ private fun ReportContent(
                         bottom = 24.dp.scaled(),
                     ),
                 ) {
+                    if (state.period.type == ReportPeriodType.MONTH && !state.filters.isActive) {
+                        item { LivingCostCard(state.period.anchorMonth) }
+                    }
                     state.comparison?.let { comparison ->
                         item { ComparisonCard(comparison, state.categories, showAdjusted = state.filters.nonRoutine == null) }
                     }

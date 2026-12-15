@@ -1,6 +1,7 @@
 package cn.prologuez.simpleaccounting.data.export
 
 import cn.prologuez.simpleaccounting.domain.Plan
+import cn.prologuez.simpleaccounting.domain.Scene
 import cn.prologuez.simpleaccounting.domain.validatePlans
 import androidx.room.withTransaction
 import cn.prologuez.simpleaccounting.data.local.SimpleAccountingDatabase
@@ -25,7 +26,7 @@ class LedgerBackup(private val database: SimpleAccountingDatabase) {
 
     suspend fun export(): ByteArray {
         val snapshot = database.withTransaction {
-            Snapshot(dao.entries(), dao.categories(), dao.budgets(), dao.tags(), dao.links(), dao.limits(), dao.plans())
+            Snapshot(dao.entries(), dao.categories(), dao.budgets(), dao.tags(), dao.links(), dao.limits(), dao.plans(), dao.scenes())
         }
         return snapshot.encode().toString().toByteArray(Charsets.UTF_8).also {
             require(it.size <= MAX_BYTES) { "账本超过备份文件大小上限" }
@@ -47,6 +48,8 @@ class LedgerBackup(private val database: SimpleAccountingDatabase) {
         require(parser.nextClean() == '\u0000') { "备份文件包含额外数据" }
         snapshot.validate()
         database.withTransaction {
+            dao.clearScenes()
+            dao.insertScenes(snapshot.scenes)
             dao.clearLimits()
             dao.clearEntries()
             dao.clearCategories()
@@ -76,8 +79,10 @@ private data class Snapshot(
     val links: List<EntryTagCrossRef>,
     val limits: List<CategoryBudgetEntity>,
     val plans: List<Plan>,
+    val scenes: List<Scene>,
 ) {
     fun encode() = JSONObject()
+        .put("scenes", scenes.rows { row(month, planId, start, end, preselect, exclude, original, suggested, confirmed) })
         .put("plans", plans.rows { row(id, name, cents, start, end, annual, parent, archived) })
         .put("format", FORMAT)
         .put("version", VERSION)
@@ -93,6 +98,7 @@ private data class Snapshot(
     fun validate() {
         val categoryById = categories.associateBy { it.id }
         validatePlans(plans)
+        cn.prologuez.simpleaccounting.domain.validateScenes(scenes, plans, budgets.associate { it.yearMonth to it.amountCents })
         val index = plans.associateBy { it.id }
         entries.forEach {
             require(it.planId == 0L || (it.type == EntryType.EXPENSE.code && (it.planId == -1L ||
@@ -128,18 +134,21 @@ private data class Snapshot(
 
     companion object {
         private const val FORMAT = "simple-accounting-ledger"
-        private const val VERSION = 4
+        private const val VERSION = 5
 
         fun decode(root: JSONObject): Snapshot {
             require(root.getString("format") == FORMAT && root.int("version") in 1..VERSION)
             return Snapshot(
+                scenes = if (root.int("version") < 5) emptyList() else root.rows("scenes", 9) {
+                    Scene(text(0), long(1), long(2), long(3), bool(4), bool(5), long(6), long(7), long(8))
+                },
                 plans = if (root.int("version") < 4) emptyList() else root.rows("plans", 8) {
                     Plan(long(0), text(1), long(2), long(3), long(4), bool(5), long(6), bool(7))
                 },
                 limits = if (root.int("version") == 1) emptyList() else root.rows("categoryBudgets", 3) {
                     CategoryBudgetEntity(text(0), long(1), long(2))
                 },
-                entries = root.rows("entries", when (root.int("version")) { 4 -> 12; 3 -> 11; else -> 9 }) {
+                entries = root.rows("entries", when (root.int("version")) { in 4..VERSION -> 12; 3 -> 11; else -> 9 }) {
                     EntryEntity(long(0), long(1), int(2), long(3), text(4), long(5), long(6), long(7), bool(8),
                         if (length() >= 11) long(9).takeUnless { it == 0L } else null,
                         if (length() >= 11) int(10).takeUnless { it == 0 } else null,

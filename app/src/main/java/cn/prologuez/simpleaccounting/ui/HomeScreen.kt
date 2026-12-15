@@ -179,6 +179,7 @@ private fun LedgerScreen(container: cn.prologuez.simpleaccounting.di.AppContaine
             categoryCatalog = container.categoryCatalog,
             tagRepository = container.tagRepository,
             entryFormSaver = container.entryFormSaver,
+            loadScenes = container.planDao::defaults,
         ),
     )
     val themeMode by settingsViewModel.themeMode.collectAsState()

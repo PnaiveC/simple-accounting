@@ -32,6 +32,29 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LedgerBackupTest {
+    @Test fun sceneAdjustmentsAreAtomicAndRestorable() = runBlocking {
+        withDatabase { db ->
+            val dao = db.entryDao()
+            val first = LocalDate.of(2026, 6, 11).toEpochDay()
+            dao.insertPlan(Plan(1, "旅行", 50000, first, first + 4, false))
+            db.budgetDao().change("2026-06", 180000)
+            val scene = cn.prologuez.simpleaccounting.domain.Scene(
+                "2026-06", 1, first, first + 4, true, true, 180000, 150000, 150000,
+            )
+            dao.changeScene(null, scene)
+            val backup = LedgerBackup(db)
+            val bytes = backup.export()
+            assertTrue(runCatching { db.budgetDao().change(scene.month, null) }.isFailure)
+            dao.changeScene(scene, scene.copy(end = first + 2, suggested = 162000, confirmed = 160000))
+            assertEquals(160000L, dao.budget(scene.month))
+            backup.restore(bytes.inputStream())
+            assertEquals(listOf(scene), dao.defaults())
+            assertEquals(150000L, dao.budget(scene.month))
+            dao.changeScene(scene, null)
+            assertEquals(180000L, dao.budget(scene.month))
+        }
+    }
+
     @Test
     fun `备份恢复后七张表与账目属性一致`() = runBlocking {
         withDatabase { original ->

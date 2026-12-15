@@ -21,6 +21,7 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
 
 @Database(
     entities = [
+        cn.prologuez.simpleaccounting.domain.Scene::class,
         EntryEntity::class,
         cn.prologuez.simpleaccounting.domain.Plan::class,
         CategoryEntity::class,
@@ -29,7 +30,7 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
         TagEntity::class,
         EntryTagCrossRef::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class SimpleAccountingDatabase : RoomDatabase() {
@@ -99,6 +100,12 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE scenes (month TEXT NOT NULL, planId INTEGER NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, preselect INTEGER NOT NULL, exclude INTEGER NOT NULL, original INTEGER NOT NULL, suggested INTEGER NOT NULL, confirmed INTEGER NOT NULL, PRIMARY KEY(month, planId))")
+            }
+        }
+
         val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE entries ADD COLUMN planId INTEGER NOT NULL DEFAULT 0")
@@ -133,7 +140,7 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
                 SimpleAccountingDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
     }
 }

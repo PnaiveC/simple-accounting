@@ -1,6 +1,7 @@
 package cn.prologuez.simpleaccounting.data.local.dao
 
 import cn.prologuez.simpleaccounting.domain.Plan
+import cn.prologuez.simpleaccounting.domain.Scene
 import cn.prologuez.simpleaccounting.domain.validatePlans
 import androidx.room.Transaction
 import androidx.room.Dao
@@ -12,6 +13,43 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EntryDao {
+    @Query("SELECT * FROM scenes WHERE month = :month")
+    fun observeScenes(month: String): Flow<List<Scene>>
+
+    @Query("SELECT scenes.* FROM scenes JOIN plans ON plans.id = scenes.planId WHERE plans.archived = 0 AND preselect = 1")
+    suspend fun defaults(): List<Scene>
+
+    @Query("SELECT * FROM scenes")
+    suspend fun scenes(): List<Scene>
+
+    @Query("SELECT amountCents FROM budgets WHERE yearMonth = :month")
+    suspend fun budget(month: String): Long?
+
+    @Query("UPDATE budgets SET amountCents = :amount WHERE yearMonth = :month")
+    suspend fun adjust(month: String, amount: Long): Int
+
+    @Insert suspend fun insertScene(scene: Scene)
+
+    @Query("DELETE FROM scenes WHERE month = :month AND planId = :id")
+    suspend fun removeScene(month: String, id: Long)
+
+    @Transaction
+    suspend fun changeScene(old: Scene?, next: Scene?) {
+        val key = next ?: requireNotNull(old)
+        val others = scenes().filter { it.month == key.month }
+        require(others.singleOrNull { it.planId == key.planId } == old)
+        val current = budget(key.month) ?: 0L
+        val base = old?.takeIf { it.confirmed > 0 }?.original ?: current
+        if (next != null) require(next.original == base)
+        removeScene(key.month, key.planId)
+        if (next != null) insertScene(next)
+        val amount = next?.confirmed?.takeIf { it > 0 } ?: base
+        if (current != amount) require(adjust(key.month, amount) == 1)
+        cn.prologuez.simpleaccounting.domain.validateScenes(
+            scenes().filter { it.month == key.month }, plans(), mapOf(key.month to amount),
+        )
+    }
+
     @Query("SELECT * FROM plans ORDER BY start DESC, id")
     fun observePlans(): Flow<List<Plan>>
 
@@ -34,6 +72,9 @@ interface EntryDao {
             require(updatePlan(plan) == 1)
         }
         validatePlans(plans())
+        require(scenes().filter { it.planId == plan.id }.all { plan.covers(it.start) && plan.covers(it.end) }) {
+            "请先修改场景日期"
+        }
     }
 
     @Query("UPDATE entries SET planId = :planId WHERE id = :id")

@@ -10,6 +10,15 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface BudgetDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM scenes WHERE month = :month AND confirmed > 0)")
+    suspend fun adjusted(month: String): Boolean
+
+    @androidx.room.Transaction
+    suspend fun change(month: String, amount: Long?) {
+        require(!adjusted(month)) { "请在专项场景中修改已调整的生活费" }
+        if (amount == null) delete(month) else upsert(BudgetEntity(month, amount))
+    }
+
     @Query("SELECT * FROM category_budgets WHERE yearMonth = :month")
     fun observeLimits(month: String): Flow<List<CategoryBudgetEntity>>
 

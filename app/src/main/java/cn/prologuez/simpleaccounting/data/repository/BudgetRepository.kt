@@ -61,10 +61,10 @@ class RoomBudgetRepository(
 
     override suspend fun set(month: YearMonth, amountCents: Long) {
         require(amountCents > 0L) { "预算必须大于 0：$amountCents" }
-        budgetDao.upsert(BudgetEntity(yearMonth = month.toStorageKey(), amountCents = amountCents))
+        budgetDao.change(month.toStorageKey(), amountCents)
     }
 
-    override suspend fun clear(month: YearMonth) = budgetDao.delete(month.toStorageKey())
+    override suspend fun clear(month: YearMonth) = budgetDao.change(month.toStorageKey(), null)
 }
 
 /** 存储键与界面显示、CSV 统一用 `2026-09`，`YearMonth.toString()` 正好是这个格式。 */

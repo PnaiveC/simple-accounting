@@ -16,6 +16,8 @@ import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.domain.Money
 import cn.prologuez.simpleaccounting.domain.tagOptions
 import java.io.Serializable
+import cn.prologuez.simpleaccounting.domain.Scene
+import cn.prologuez.simpleaccounting.domain.defaultPlan
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -40,6 +42,7 @@ class EntryFormViewModel(
     private val tagRepository: TagRepository,
     private val entryFormSaver: EntryFormSaver,
     private val today: () -> LocalDate = LocalDate::now,
+    private val loadScenes: suspend () -> List<Scene> = { emptyList() },
     private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
 
@@ -51,6 +54,8 @@ class EntryFormViewModel(
     val finished = _finished.receiveAsFlow()
 
     private var entryId: Long? = null
+    private var defaults = emptyList<Scene>()
+    private var manual = false
     private var sessionOpen = false
     private var loadingJob: Job? = null
     private var typeJob: Job? = null
@@ -65,6 +70,7 @@ class EntryFormViewModel(
         val tagIds: LongArray,
         val oneTime: Boolean,
         val planId: Long,
+        val manual: Boolean,
     ) : Serializable
 
     /**
@@ -117,6 +123,8 @@ class EntryFormViewModel(
 
     private suspend fun load(snapshot: SavedDraft?) {
         val currentEntryId = entryId
+        defaults = if (currentEntryId == null) loadScenes() else emptyList()
+        manual = currentEntryId != null || snapshot?.manual == true
         val entry = currentEntryId?.let { entryRepository.getById(it) }
         if (currentEntryId != null && entry == null) {
             _state.update { it.copy(isLoading = false, errorMessage = "账目不存在，可能已被删除") }
@@ -140,7 +148,7 @@ class EntryFormViewModel(
                 amountInput = snapshot?.amount
                     ?: entry?.let { record -> Money.formatCentsForInput(record.amountCents) }.orEmpty(),
                 note = snapshot?.note ?: entry?.note.orEmpty(),
-                planId = snapshot?.planId ?: entry?.planId ?: 0L,
+                planId = snapshot?.planId ?: entry?.planId ?: defaults.defaultPlan(it.date),
                 isOneTimeExpense = type == EntryType.EXPENSE &&
                     (snapshot?.oneTime ?: entry?.isOneTimeExpense ?: false),
                 date = date?.let(LocalDate::ofEpochDay) ?: it.date,
@@ -240,7 +248,7 @@ class EntryFormViewModel(
         edit { it.copy(note = note) }
     }
 
-    fun selectPlan(id: Long) = edit { it.copy(planId = id) }
+    fun selectPlan(id: Long) = edit { manual = true; it.copy(planId = id) }
 
     fun onOneTimeExpenseChange(marked: Boolean) {
         edit { it.copy(isOneTimeExpense = it.type == EntryType.EXPENSE && marked) }
@@ -249,7 +257,7 @@ class EntryFormViewModel(
     fun onDateChange(date: LocalDate) {
         val now = today()
         if (date.isAfter(now)) return
-        edit { it.copy(date = date, today = now) }
+        edit { it.copy(date = date, today = now, planId = if (manual) it.planId else defaults.defaultPlan(date)) }
     }
 
     /** 用户在分类管理里新增当前收支类型的分类。 */
@@ -322,7 +330,7 @@ class EntryFormViewModel(
         savedState[DRAFT_KEY] = SavedDraft(
             entryId, state.type.code, state.amountInput, state.note,
             state.date.toEpochDay(), state.selectedCategoryId, state.selectedTagIds.toLongArray(),
-            state.isOneTimeExpense, state.planId,
+            state.isOneTimeExpense, state.planId, manual,
         )
     }
 
@@ -382,6 +390,7 @@ class EntryFormViewModel(
             categoryCatalog: CategoryCatalog,
             tagRepository: TagRepository,
             entryFormSaver: EntryFormSaver,
+            loadScenes: suspend () -> List<Scene>,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EntryFormViewModel(
@@ -389,6 +398,7 @@ class EntryFormViewModel(
                     categoryCatalog = categoryCatalog,
                     tagRepository = tagRepository,
                     entryFormSaver = entryFormSaver,
+                    loadScenes = loadScenes,
                     savedState = createSavedStateHandle(),
                 )
             }
