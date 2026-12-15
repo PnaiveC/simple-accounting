@@ -1,12 +1,12 @@
-# EXPERIENCE.md（simple-accounting）
+# 安卓开发经验
 
-> 2026-11-20 v0.2.0。当前状态与施工顺序见 [`HANDOFF.md`](HANDOFF.md)，可核实基线见 [`PROJECT-BASELINE.md`](PROJECT-BASELINE.md)。
+版本与验证状态见[交接](HANDOFF.md)。
 
 ## 技术底座
 
 - Kotlin 2.3.10、Jetpack Compose、Room 2.8.5、DataStore、Material 3；Gradle 8.13、AGP 8.13.2、KSP 2.3.10、JDK 17 目标字节码。
-- minSdk 26、compile/targetSdk 36；`versionCode 5 / versionName 0.3.1`。
-- 手工依赖装配，无 Hilt、无网络层、无后端。生产 Kotlin 58 个文件、约 6962 行。
+- minSdk 26、compile/targetSdk 36。
+- 手工依赖装配，无 Hilt、无网络层、无后端。
 
 ## 不应破坏的约定
 
@@ -14,7 +14,7 @@
 - 日期：账目日记 `occurredOn = LocalDate.toEpochDay()`；月份统一 `YearMonth` / `yyyy-MM`。
 - 分类、标签删除均为归档；历史账目必须可显示原名，CSV 需含归档分类名。
 - 颜色不是唯一语义；收支同时显示正负号。预算阈值保持“颜色 + 进度/文字”双编码。
-- Room schema 1/2/3 是迁移测试资产，不得删；升级必须提供迁移，不能清库。
+- 历版 Room schema 是迁移测试资产，不得删；升级必须提供迁移，不能清库。
 
 ## 已验证的实现经验
 
@@ -37,13 +37,7 @@
 
 ## 验证
 
-```powershell
-.\gradlew.bat testDebugUnitTest --console=plain
-.\gradlew.bat assembleDebug --console=plain
-.\gradlew.bat connectedDebugAndroidTest --console=plain
-```
-
-当前源码定义 21 个 JVM 测试类、135 个 `@Test`；12 个仪器测试类、44 个 `@Test`。本轮 JVM 测试已通过，仪器测试需模拟器或真机。
+命令与验收记录要求见[发布检查](RELEASE-WORKFLOW.md)。仪器测试依赖 KSP 导出的 Room schema，注意任务顺序。备份和迁移应一起覆盖旧格式、关联往返和异常回滚。
 
 ## 协作
 

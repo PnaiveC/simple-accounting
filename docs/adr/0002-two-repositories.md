@@ -16,7 +16,7 @@
 
 ## 文档所有权
 
-接入前，已决策的产品分工保存在安卓的 [项目基线](../PROJECT-BASELINE.md)，共享规则保存在 [共享契约](../integration/SHARED-CONTRACT.md)、[同步策略](../integration/SYNC-STRATEGY.md)和[联调测试](../integration/INTEGRATION-TESTS.md)。本 ADR 保留在安卓仓库，供后续维护者理解拆仓原因。
+接入前，已决策的产品分工保存在安卓的 [产品方向](../PRODUCT.md)，跨端草案保存在 [共享契约](../integration/SHARED-CONTRACT.md)、[同步策略](../integration/SYNC-STRATEGY.md)和[联调测试](../integration/INTEGRATION-TESTS.md)。本 ADR 保留在安卓仓库，供后续维护者理解拆仓原因。
 
 开始实现服务端时，把共享契约、同步策略和联调方案迁入网页服务仓库的 `docs/integration/`。安卓侧将原文件改成指向该仓库的固定版本链接，并保留安卓专用迁移步骤、兼容版本和验证结果。契约样例只维护一份权威来源。
 

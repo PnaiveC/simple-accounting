@@ -1,75 +1,43 @@
-# 节流记账（simple-accounting）
+# 节流记账
 
-一个本地优先的安卓记账工具，用于快速记录日常收支，并通过预算、月度对比和多维报表发现消费结构。
+**这个月剩下的日子，平均每天还能花多少？** 记下今天的开销，看看预算还能撑多久。月底再回头看，哪些钱是平时花的，哪些只是偶尔花一次。
 
-当前开发版本为 [0.5.0](docs/V0.5.0.md)（versionCode 9）。核心数据保存在设备本地，无需登录。
+Android 8.0 及以上 · 离线可用 · 无需注册 · 当前开发版 **v0.5.0**
 
-当前交接见 [HANDOFF.md](docs/HANDOFF.md)，预算规则与验收见 [0.4.0 预算管理](docs/V0.4.0.md)，技术经验见 [EXPERIENCE.md](docs/EXPERIENCE.md)。
+| 账本 | 预算 | 复盘 |
+| :---: | :---: | :---: |
+| ![按日查看本月收支](docs/screens/v0.4.0/ledger.png) | ![比较消费进度与时间进度](docs/screens/v0.4.0/budget.png) | ![按趋势和分类复盘](docs/screens/v0.4.0/review.png) |
 
-产品方向和版本安排见[预算管理与消费觉察路线](docs/ROADMAP.md)。
+*以上为 v0.4.0 模拟器实拍。v0.5.0 新增原单回款。*
 
-## 核心功能
+## 用一笔账试试看
 
-- 快速记一笔：自绘数字键盘，默认当天和上次使用的分类。
-- 账目管理：按月查看、点击编辑、左滑删除、长按多选批量删除。
-- 预算与觉察：按月设置总预算和独立分类预算，查看时间进度、明日起日均可用、月底预测与分类支出。当前月对比上月同期。记账时可标记非日常支出，仍计入预算。
-- 回款：点开原支出，选择退款、报销或垫付收回，按实际到账日期登记。点回款可查看原单和历史，记错后在到账月左滑删除重记。
-- 复盘：筛选 → 支出 → 支出性质，可单看日常或非日常消费。点击趋势图右上角切换参考线，单看收入或支出时显示总额、日均、最大单笔和笔数。
-- 分类与标签：按收支类型维护分类；账目支持多标签，删除采用归档。
-- 多维统计：月/年总览、趋势图、分类/标签环形图、逐日明细，以及金额、分类、收支类型筛选。
-- 数据设置：主题切换、全量 CSV 导出，以及包含账目、分类、标签和两类预算的完整本地备份与恢复。0.5.0 可读格式 1、2、3 的备份，旧版无法读取新备份。
+1. **给生活费定个上限。** 在「预算」设好月预算，也可以单独给餐饮设限。假设这个月有 30 天，到 10 日结束花了 800 元，月预算 2,000 元，从明天起平均每天还可花 **60 元**。对照时间进度和月底预测，今天就能决定接下来要不要少点几次外卖。
+2. **看看钱多花在哪儿。** 点「＋」记一笔 320 元的游戏消费，勾选「非日常支出」。在「复盘 → 筛选 → 支出 → 支出性质」只看日常，再和上月同期比较。这样就能看出平时的花销有没有跟着涨。当前版本这 320 元仍占用月预算。
+3. **退款到账，回到原单登记。** 退货、报销或朋友分次还回垫款，都能查到每次到账记录。上月买的东西本月退了 300 元，本月消费 800 元，净支出就是 **500 元**。收入不变，消费趋势仍显示买东西时花的 800 元。
 
-接入前维护见 [维护记录](docs/ANDROID-PRE-INTEGRATION.md)。跨端决策分别见 [共享契约](docs/integration/SHARED-CONTRACT.md)、[同步策略](docs/integration/SYNC-STRATEGY.md)、[仓库边界](docs/adr/0002-two-repositories.md)和[联调测试](docs/integration/INTEGRATION-TESTS.md)。提交与发版步骤见 [Git 提交流程](docs/RELEASE-WORKFLOW.md)。
+只记支出也能用预算和复盘。想细看时，可以按月或年查看趋势、分类、标签和逐日明细，切换平均值、中位数和上一周期等参考线。
 
-## 技术栈
+## 换手机前，先备份账本
 
-- Kotlin 2.3.10
-- Jetpack Compose + Material 3
-- Room 2.8.5
-- DataStore
-- 单 Activity、ViewModel + StateFlow、Repository
-- Gradle 8.13、AGP 8.13.2、KSP 2.3.10
-- minSdk 26，compileSdk / targetSdk 36
+在「我的 → 备份账本」保存 JSON 文件，把副本放在手机之外的可信位置。新设备安装同版后，选择「我的 → 恢复账本」，核对金额和回款后再处理旧设备。
 
-## 快速开始
+- **恢复会替换本机账本**，请先备份目标设备上的数据。备份为明文，包含账目、分类、标签、预算与回款关联，请妥善保管。
+- v0.5.0 可读格式 1–3，写出格式 3。旧版无法读取新备份。「导出 CSV」用于表格分析，恢复账本请用 JSON。
+- 当前没有账号或云端备份。卸载或清除应用数据前请先确认有可用副本。
 
-环境要求：
+## 从源码试用
 
-- JDK 21
-- Android SDK 36
-- 可用模拟器或 Android 真机
+准备 JDK 21、Android SDK 36 和一台已连接的测试设备或模拟器。在仓库根目录用 PowerShell 执行以下命令。
 
 ```powershell
-# JVM 单元测试
-.\gradlew.bat testDebugUnitTest --console=plain
-
-# 仪器测试（需要已连接模拟器或真机）
-.\gradlew.bat connectedDebugAndroidTest --console=plain
-
-# 构建 debug APK
-.\gradlew.bat assembleDebug --console=plain
+.\gradlew.bat installDebug
 ```
 
-APK 输出位置：`app/build/outputs/apk/debug/app-debug.apk`。
+只构建 APK 可运行 `.\gradlew.bat assembleDebug`，产物位于 `app/build/outputs/apk/debug/app-debug.apk`。已有真实账本时请先备份，避免为安装不同签名的调试版卸载旧版。
 
-## 项目结构
+## 接下来
 
-```text
-simple-accounting/
-├─ app/
-│  ├─ schemas/                  # Room schema（迁移测试依赖）
-│  └─ src/
-│     ├─ main/java/...          # Android UI、ViewModel、领域逻辑与数据层
-│     ├─ test/                  # JVM 单元测试
-│     └─ androidTest/           # Room、迁移、Repository、DataStore、CSV 测试
-├─ docs/
-│  ├─ PROJECT-BASELINE.md       # 0.3.1 基线快照
-│  ├─ ANDROID-STABILIZATION-DRAFT.md  # 0.3.2 规则与验收
-│  ├─ HANDOFF.md                # 交接与演进说明
-│  ├─ EXPERIENCE.md             # 技术经验与验证命令
-│  ├─ adr/                      # 架构决策记录
-│  └─ archive/                  # 历史版本、PRD 与旧任务归档
-├─ gradle/
-│  └─ libs.versions.toml        # 依赖版本目录
-└─ gradle.properties
-```
+[v0.6 计划](docs/EXPENSE-BUDGETS.md)将为生活费、年度消费和旅行分别设置预算，随后加入场景和周期结算。以上功能尚未上线。
+
+[通往 v1.0 的路线图](docs/ROADMAP.md) · [开发交接](docs/HANDOFF.md) · [构建与验收](docs/RELEASE-WORKFLOW.md) · [历版记录](docs/archive/README.md)
