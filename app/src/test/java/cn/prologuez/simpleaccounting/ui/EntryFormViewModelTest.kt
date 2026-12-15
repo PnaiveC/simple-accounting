@@ -44,14 +44,31 @@ class EntryFormViewModelTest {
     private fun entryFormViewModel(
         saver: EntryFormSaver = ledger.entryFormSaver,
         savedState: SavedStateHandle = SavedStateHandle(),
+        scenes: List<cn.prologuez.simpleaccounting.domain.Scene> = emptyList(),
     ) = EntryFormViewModel(
         entryRepository = ledger.entries,
         categoryCatalog = catalog,
         tagRepository = ledger.tags,
         entryFormSaver = saver,
+        loadScenes = { scenes },
         today = { today },
         savedState = savedState,
     )
+
+    @Test
+    fun `场景按日期预选且手动改选优先`() = runBlocking {
+        val day = today.toEpochDay()
+        val scene = cn.prologuez.simpleaccounting.domain.Scene("2026-09", 8, day, day, true, false, 0, 0, 0)
+        val form = entryFormViewModel(scenes = listOf(scene))
+        form.open(null)
+        awaitState(form) { !it.isLoading }
+        assertEquals(8L, form.state.value.planId)
+        form.onDateChange(today.minusDays(1))
+        assertEquals(0L, form.state.value.planId)
+        form.selectPlan(-1)
+        form.onDateChange(today)
+        assertEquals(-1L, form.state.value.planId)
+    }
 
     @Test
     fun `新建表单默认支出与其它分类，日期为今天`() = runBlocking {

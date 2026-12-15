@@ -1,6 +1,7 @@
 package cn.prologuez.simpleaccounting.data.local.dao
 
 import cn.prologuez.simpleaccounting.domain.Plan
+import cn.prologuez.simpleaccounting.domain.Settlement
 import cn.prologuez.simpleaccounting.domain.Scene
 import androidx.room.Dao
 import androidx.room.Insert
@@ -14,6 +15,10 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
 
 @Dao
 interface LedgerBackupDao {
+    @Query("SELECT * FROM settlements ORDER BY 1, 2") suspend fun settlements(): List<Settlement>
+    @Query("DELETE FROM settlements") suspend fun clearSettlements()
+    @Insert suspend fun insertSettlements(rows: List<Settlement>)
+
     @Query("SELECT * FROM scenes ORDER BY 1, 2") suspend fun scenes(): List<Scene>
     @Query("DELETE FROM scenes") suspend fun clearScenes()
     @Insert suspend fun insertScenes(rows: List<Scene>)

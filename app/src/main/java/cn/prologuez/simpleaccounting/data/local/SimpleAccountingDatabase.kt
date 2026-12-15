@@ -21,6 +21,7 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
 
 @Database(
     entities = [
+        cn.prologuez.simpleaccounting.domain.Settlement::class,
         cn.prologuez.simpleaccounting.domain.Scene::class,
         EntryEntity::class,
         cn.prologuez.simpleaccounting.domain.Plan::class,
@@ -30,7 +31,7 @@ import cn.prologuez.simpleaccounting.data.local.entity.TagEntity
         TagEntity::class,
         EntryTagCrossRef::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class SimpleAccountingDatabase : RoomDatabase() {
@@ -100,6 +101,12 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE settlements (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, planId INTEGER NOT NULL, label TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, amount INTEGER NOT NULL, spent INTEGER NOT NULL, pooled INTEGER NOT NULL, created INTEGER NOT NULL)")
+            }
+        }
+
         val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE scenes (month TEXT NOT NULL, planId INTEGER NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, preselect INTEGER NOT NULL, exclude INTEGER NOT NULL, original INTEGER NOT NULL, suggested INTEGER NOT NULL, confirmed INTEGER NOT NULL, PRIMARY KEY(month, planId))")
@@ -140,7 +147,7 @@ abstract class SimpleAccountingDatabase : RoomDatabase() {
                 SimpleAccountingDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .build()
     }
 }

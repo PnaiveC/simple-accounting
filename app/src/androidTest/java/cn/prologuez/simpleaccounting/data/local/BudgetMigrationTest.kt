@@ -109,7 +109,7 @@ class BudgetMigrationTest {
             it.execSQL("INSERT INTO entries VALUES (2, 3200, 0, 1, '午饭', 20333, 1000, 1000)")
         }
         helper.runMigrationsAndValidate(
-            name, 8, true,
+            name, 9, true,
             SimpleAccountingDatabase.MIGRATION_1_2,
             SimpleAccountingDatabase.MIGRATION_2_3,
             SimpleAccountingDatabase.MIGRATION_3_4,
@@ -117,6 +117,7 @@ class BudgetMigrationTest {
             SimpleAccountingDatabase.MIGRATION_5_6,
             SimpleAccountingDatabase.MIGRATION_6_7,
             SimpleAccountingDatabase.MIGRATION_7_8,
+            SimpleAccountingDatabase.MIGRATION_8_9,
         ).use { database ->
             database.query("SELECT amountCents, isOneTimeExpense FROM entries WHERE id = 2 AND refundOf IS NULL AND planId = 0").use {
                 check(it.moveToFirst())

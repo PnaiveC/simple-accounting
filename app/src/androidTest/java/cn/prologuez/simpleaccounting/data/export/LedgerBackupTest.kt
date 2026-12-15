@@ -1,6 +1,8 @@
 package cn.prologuez.simpleaccounting.data.export
 
 import cn.prologuez.simpleaccounting.domain.Plan
+import cn.prologuez.simpleaccounting.domain.review
+import cn.prologuez.simpleaccounting.domain.poolBalance
 import cn.prologuez.simpleaccounting.domain.EntryType
 import cn.prologuez.simpleaccounting.data.repository.EntryDraft
 import cn.prologuez.simpleaccounting.data.repository.RoomEntryFormSaver
@@ -32,6 +34,63 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LedgerBackupTest {
+    @Test fun tripDoesNotDoubleCountReducedLivingAllowanceOrChildReserve() = runBlocking {
+        withDatabase { db ->
+            val dao = db.entryDao()
+            val month = java.time.YearMonth.of(2024, 6)
+            val first = month.atDay(11).toEpochDay()
+            val year = Plan(1, "年度", 1000000, month.atDay(1).withDayOfYear(1).toEpochDay(),
+                month.atDay(1).withDayOfYear(366).toEpochDay(), true)
+            val trip = Plan(2, "旅行", 300000, first, first + 4, false, parent = 1)
+            dao.insertPlan(year)
+            dao.insertPlan(trip)
+            db.budgetDao().change(month.toString(), 180000)
+            dao.changeScene(null, cn.prologuez.simpleaccounting.domain.Scene(
+                month.toString(), 2, first, first + 4, true, true, 180000, 150000, 150000,
+            ))
+            dao.insert(EntryEntity(1, 3500, 0, 1, "午餐", first, 1, 1, planId = 2))
+            assertTrue(runCatching { dao.settle(month.review(180000, 0), null) }.isFailure)
+            dao.settle(month.review(150000, 0).copy(pooled = true), null)
+            assertTrue(runCatching { dao.settle(trip.review(3500).copy(pooled = true), null) }.isFailure)
+            dao.settle(year.review(3500).copy(pooled = true), null)
+            assertTrue(runCatching { dao.savePlan(trip.copy(parent = 0)) }.isFailure)
+            assertTrue(runCatching { dao.savePlan(trip.copy(id = 0)) }.isFailure)
+            assertEquals(1146500L, dao.settlements().poolBalance())
+            assertEquals(1, dao.count())
+        }
+    }
+
+    @Test fun settlementChecksSnapshotAndRevisionWithoutCreatingEntries() = runBlocking {
+        withDatabase { db ->
+            val dao = db.entryDao()
+            val month = java.time.YearMonth.now().minusMonths(2)
+            db.budgetDao().change(month.toString(), 200000)
+            val request = month.review(200000, 0).copy(pooled = true)
+            dao.settle(request, null)
+            assertTrue(runCatching { dao.settle(request, null) }.isFailure)
+            assertTrue(runCatching { db.budgetDao().change(month.toString(), null) }.isFailure)
+            assertEquals(0, dao.count())
+            val first = dao.settlements().single()
+            db.budgetDao().change(month.toString(), 150000)
+            assertTrue(runCatching { dao.settle(request.copy(pooled = false), first.id) }.isFailure)
+            dao.settle(request.copy(amount = 150000), first.id)
+            assertEquals(150000L, dao.settlements().poolBalance())
+            dao.settle(request.copy(amount = 150000, pooled = false), dao.settlements().first().id)
+            assertEquals(0L, dao.settlements().poolBalance())
+            val backup = LedgerBackup(db)
+            val bytes = backup.export()
+            backup.restore(bytes.inputStream())
+            assertEquals(3, dao.settlements().size)
+            val invalid = JSONObject(bytes.toString(Charsets.UTF_8))
+            invalid.getJSONArray("settlements").getJSONArray(0).put(1, 99)
+            assertTrue(runCatching { backup.restore(invalid.toString().byteInputStream()) }.isFailure)
+            assertArrayEquals(bytes, backup.export())
+            val future = month.plusMonths(3)
+            db.budgetDao().change(future.toString(), 500)
+            assertTrue(runCatching { dao.settle(future.review(500, 0), null) }.isFailure)
+        }
+    }
+
     @Test fun sceneAdjustmentsAreAtomicAndRestorable() = runBlocking {
         withDatabase { db ->
             val dao = db.entryDao()
@@ -177,8 +236,14 @@ class LedgerBackupTest {
             assertTrue(runCatching { saver.save(draft.copy(planId = 1, date = date.plusDays(1))) }.isFailure)
             assertTrue(runCatching { dao.savePlan(trip.copy(start = day + 1, end = day + 2)) }.isFailure)
             dao.savePlan(trip.copy(archived = true))
+            dao.settle(trip.review(32000).copy(pooled = true), null)
+            assertEquals(-22000L, dao.settlements().poolBalance())
             val id = Returns(db).add(requireNotNull(dao.getById(2)), 500, LocalDate.now(), ReturnKind.REFUND)
             assertEquals(1L, dao.getById(id)?.planId)
+            val previous = dao.settlements().single()
+            assertTrue(runCatching { dao.settle(previous.copy(pooled = false), previous.id) }.isFailure)
+            dao.settle(trip.review(31500).copy(pooled = true), previous.id)
+            assertEquals(-21500L, dao.settlements().poolBalance())
             val bytes = backup.export()
             backup.restore(bytes.inputStream())
             assertArrayEquals(bytes, backup.export())

@@ -13,9 +13,15 @@ interface BudgetDao {
     @Query("SELECT EXISTS(SELECT 1 FROM scenes WHERE month = :month AND confirmed > 0)")
     suspend fun adjusted(month: String): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM settlements WHERE planId = 0 AND start = :first)")
+    suspend fun settled(first: Long): Boolean
+
     @androidx.room.Transaction
     suspend fun change(month: String, amount: Long?) {
         require(!adjusted(month)) { "请在专项场景中修改已调整的生活费" }
+        require(amount != null || !settled(java.time.YearMonth.parse(month).atDay(1).toEpochDay())) {
+            "已结算月份请保留生活费预算"
+        }
         if (amount == null) delete(month) else upsert(BudgetEntity(month, amount))
     }
 

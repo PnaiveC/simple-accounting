@@ -139,7 +139,7 @@ class HomeViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IllegalArgumentException) {
-                writeFailures.send(if (error.message == "请先删除关联回款") "请先删除关联回款，本次未删除任何账目" else error.message?.takeIf { it.startsWith("请在专项") } ?: failureMessage)
+                writeFailures.send(if (error.message == "请先删除关联回款") "请先删除关联回款，本次未删除任何账目" else error.message?.takeIf { it.startsWith("请在专项") || it.startsWith("已结算") } ?: failureMessage)
             } catch (_: Exception) {
                 writeFailures.send(failureMessage)
             }

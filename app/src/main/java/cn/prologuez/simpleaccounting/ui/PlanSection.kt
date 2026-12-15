@@ -82,6 +82,8 @@ internal fun PlanSection(state: HomeUiState) {
     val plans = LocalPlans.current
     val entities by remember(dao) { dao.observePlanned() }.collectAsState(emptyList())
     val entries = remember(entities) { entities.toRecords() }
+    val history by remember(dao) { dao.observeSettlements() }.collectAsState(emptyList())
+    PoolSummary(history)
     val today = state.asOfDate.toEpochDay()
     var editing by remember { mutableStateOf<Plan?>(null) }
     var all by remember { mutableStateOf(false) }
@@ -95,6 +97,9 @@ internal fun PlanSection(state: HomeUiState) {
         Details("${plans.label(id)} · 当月净额 ${netText(sum)}", rows.size) {
             rows.forEach { Text("${it.date}  ${it.categoryName}  ${it.note}  ${it.signedAmountText()}") }
         }
+    }
+    if (last < state.asOfDate && state.hasBudget) {
+        SettlementButton(state.month.review(state.budgetCents, state.living.budgetSpent), history, dao)
     }
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Text("年度与专项", style = MaterialTheme.typography.titleLarge)
@@ -134,6 +139,10 @@ internal fun PlanSection(state: HomeUiState) {
                     if (!plan.annual && plan.start <= last.toEpochDay() && plan.end >= first.toEpochDay()) {
                         SceneButton(plan, state, scenes.find { it.planId == plan.id }, dao)
                     }
+                    if (today > plan.end) {
+                        if (plan.parent == 0L) SettlementButton(plan.review(balance.spent), history, dao)
+                        else Text("随上级统一结算，未用预留已释放")
+                    }
                     Details("累计明细", balance.rows.size) {
                         balance.rows.forEach {
                             val value = if (it.refundOf == null) -it.amountCents else it.amountCents
@@ -148,7 +157,7 @@ internal fun PlanSection(state: HomeUiState) {
 }
 
 @Composable
-private fun Details(title: String, count: Int, content: @Composable () -> Unit) {
+internal fun Details(title: String, count: Int, content: @Composable () -> Unit) {
     var show by remember { mutableStateOf(false) }
     TextButton(onClick = { show = !show }, enabled = count > 0) {
         Text("$title · $count 笔 " + if (show) "收起" else "›")
@@ -208,7 +217,7 @@ private fun PlanEditor(plan: Plan, plans: List<Plan>, dao: EntryDao, close: () -
                             throw e
                         } catch (e: Exception) {
                             saving = false
-                            error = e.message?.takeIf { it.startsWith("已有支出") || it.startsWith("请先修改") }
+                            error = e.message?.takeIf { it.startsWith("已有支出") || it.startsWith("请先修改") || it.startsWith("已结算") }
                                 ?: "保存失败，请检查上下级周期、两级限制及下级归档状态"
                         }
                     }

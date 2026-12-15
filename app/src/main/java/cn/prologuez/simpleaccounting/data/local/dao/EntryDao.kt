@@ -1,8 +1,16 @@
 package cn.prologuez.simpleaccounting.data.local.dao
 
 import cn.prologuez.simpleaccounting.domain.Plan
+import cn.prologuez.simpleaccounting.domain.Settlement
 import cn.prologuez.simpleaccounting.domain.Scene
 import cn.prologuez.simpleaccounting.domain.validatePlans
+import cn.prologuez.simpleaccounting.data.toRecords
+import cn.prologuez.simpleaccounting.domain.review
+import cn.prologuez.simpleaccounting.domain.netExpense
+import cn.prologuez.simpleaccounting.domain.balance
+import cn.prologuez.simpleaccounting.domain.poolBalance
+import java.time.LocalDate
+import java.time.YearMonth
 import androidx.room.Transaction
 import androidx.room.Dao
 import androidx.room.Insert
@@ -13,6 +21,42 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EntryDao {
+    @Query("SELECT * FROM settlements ORDER BY id DESC")
+    fun observeSettlements(): Flow<List<Settlement>>
+
+    @Query("SELECT * FROM settlements ORDER BY id DESC")
+    suspend fun settlements(): List<Settlement>
+
+    @Insert suspend fun appendSettlement(row: Settlement)
+
+    @Query("SELECT * FROM entries WHERE planId = :root OR planId IN (SELECT id FROM plans WHERE parent = :root)")
+    suspend fun familyEntries(root: Long): List<EntryEntity>
+
+    // Recheck both the snapshot and its prior revision inside the same write transaction.
+    @Transaction
+    suspend fun settle(request: Settlement, previousId: Long?) {
+        val today = LocalDate.now().toEpochDay()
+        require(request.end < today)
+        val history = settlements()
+        val previous = history.firstOrNull { it.key == request.key }
+        require(previous?.id == previousId)
+        require(previous == null || !previous.matches(request) || previous.pooled != request.pooled)
+        val current = if (request.planId == 0L) {
+            val month = YearMonth.from(LocalDate.ofEpochDay(request.start))
+            val limit = requireNotNull(budget(month.toString()))
+            require(limit > 0)
+            val rows = getBetween(request.start, request.end).toRecords().filter { it.planId == 0L }
+            month.review(limit, rows.netExpense().coerceAtLeast(0))
+        } else {
+            val plans = plans()
+            val plan = plans.single { it.id == request.planId && it.parent == 0L }
+            plan.review(plan.balance(plans, familyEntries(plan.id).toRecords(), today).spent)
+        }
+        require(current.matches(request))
+        appendSettlement(current.copy(pooled = request.pooled, created = System.currentTimeMillis()))
+        settlements().poolBalance()
+    }
+
     @Query("SELECT * FROM scenes WHERE month = :month")
     fun observeScenes(month: String): Flow<List<Scene>>
 
@@ -67,7 +111,20 @@ interface EntryDao {
 
     @Transaction
     suspend fun savePlan(plan: Plan) {
-        if (plan.id == 0L) insertPlan(plan) else {
+        if (plan.id == 0L) {
+            require(plan.parent == 0L || settlements().none { it.planId == plan.parent }) {
+                "已结算预算不能新增下级"
+            }
+            insertPlan(plan)
+        } else {
+            val before = plans().single { it.id == plan.id }
+            val settled = settlements().map { it.planId }.filter { it > 0 }.toSet()
+            require(plan.id !in settled || (plan.parent == 0L && plan.start == before.start && plan.end == before.end)) {
+                "已结算预算不能修改周期或上级"
+            }
+            require(before.parent == plan.parent || (before.parent !in settled && plan.parent !in settled)) {
+                "已结算预算不能转移下级"
+            }
             require(!outside(plan.id, plan.start, plan.end)) { "已有支出超出新周期，请先调整归属" }
             require(updatePlan(plan) == 1)
         }
