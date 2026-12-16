@@ -39,18 +39,30 @@ class EntryGroupingTest {
     }
 
     @Test
-    fun `今天与昨天用相对日期，其余用月-日`() {
+    fun `最近三天用相对日期，其余用月-日`() {
         val today = LocalDate.of(2026, 9, 19)
 
         assertEquals("09-19 今天", formatDateHeaderLabel(today, today))
         assertEquals("09-18 昨天", formatDateHeaderLabel(today.minusDays(1), today))
-        assertEquals("09-17", formatDateHeaderLabel(today.minusDays(2), today))
+        assertEquals("09-17 前天", formatDateHeaderLabel(today.minusDays(2), today))
     }
 
     @Test
     fun `跨年的日期补上年份`() {
-        val today = LocalDate.of(2026, 1, 2)
+        val today = LocalDate.of(2026, 1, 3)
 
         assertEquals("2025-12-31", formatDateHeaderLabel(LocalDate.of(2025, 12, 31), today))
+    }
+
+    @Test fun calendarAndGrossTotals() {
+        val today = LocalDate.of(2026, 12, 15)
+        assertEquals(listOf(false, true, true, true, false),
+            (-1L..3L).map { today.minusDays(it).expandedByDefault(today) })
+        val entry = row(1, today)
+        val refund = entry.copy(id = 2, refundOf = 1)
+        val income = entry.copy(id = 3, type = EntryType.INCOME)
+        assertEquals(listOf("支出 ¥1.00", "收入 ¥1.00", "回款 ¥1.00"),
+            EntryGroup(today, listOf(entry, refund, income)).daySummary())
+        assertEquals(listOf("回款 ¥1.00"), EntryGroup(today, listOf(refund)).daySummary())
     }
 }

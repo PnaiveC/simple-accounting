@@ -539,6 +539,7 @@ private fun EntryList(
     val today = state.asOfDate
     val selectionMode = selectedIds.isNotEmpty()
     // 同一天只显示一次日期：分组标题写日期，组内从分类图标开始
+    var toggled by rememberSaveable(today, state.month) { mutableStateOf(longArrayOf()) }
     val groups = remember(rows) { groupEntriesByDate(rows) }
     val listState = rememberLazyListState()
 
@@ -560,10 +561,15 @@ private fun EntryList(
         }
         if (state.isEmpty) item { EmptyHint(monthLabel = formatMonthLabel(state.month)) }
         groups.forEach { group ->
-            item(key = "date-${group.date}") {
-                val label = formatDateHeaderLabel(group.date, today)
-                DateGroupHeader(label = if (group.date > today) "$label · 未发生" else label)
+            val day = group.date.toEpochDay()
+            val expanded = group.date.expandedByDefault(today) xor (day in toggled)
+            item(key = "date-$day") {
+                DateGroupHeader(group, today, expanded) {
+                    onAction(MonthListAction.Dismissed)
+                    toggled = if (day in toggled) toggled.filterNot { it == day }.toLongArray() else toggled + day
+                }
             }
+            if (!expanded) return@forEach
             items(items = group.rows, key = { it.id }) { row ->
                 EntryRowItem(
                     row = row,
@@ -585,17 +591,23 @@ private fun EntryList(
     }
 }
 
-/** 日期分组标题：「09-18 今天」这样的相对日期；行与行之间的细横线由条目自己画。 */
 @Composable
-private fun DateGroupHeader(label: String) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.titleSmall.tabularFigures(),
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp.scaled(), bottom = 2.dp.scaled()),
-    )
+private fun DateGroupHeader(group: EntryGroup, today: LocalDate, expanded: Boolean, toggle: () -> Unit) {
+    val label = formatDateHeaderLabel(group.date, today)
+    val hint = if (group.date > today) "未发生" else label.substringAfter(" ", "")
+    HorizontalDivider(Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "收起" else "展开", onClick = toggle)
+        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column {
+            Text(label.substringBefore(" "), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        if (hint.isNotEmpty()) Text("  $hint", style = MaterialTheme.typography.bodySmall,
+            color = LocalAppColors.current.secondaryText)
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            if (!expanded) group.daySummary().forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+        Text(if (expanded) "  ▾" else "  ▸", color = MaterialTheme.colorScheme.primary)
+    }
 }
 
 /**
@@ -721,13 +733,13 @@ private fun EntryRowItem(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp.scaled()),
+                    .padding(vertical = 7.dp.scaled()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CategoryIcon(categoryName = row.categoryName)
                 Spacer(modifier = Modifier.width(10.dp.scaled()))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = row.categoryName, style = MaterialTheme.typography.bodyLarge)
+                    Text(text = row.categoryName, style = MaterialTheme.typography.bodyMedium)
                     if (row.planId != 0L) Text(planName(row.planId), style = MaterialTheme.typography.labelSmall)
                     if (row.note.isNotBlank()) {
                         Text(
@@ -751,7 +763,7 @@ private fun EntryRowItem(
                     SelectionIndicator(selected = isSelected)
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(Modifier.padding(start = 46.dp.scaled()), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
         }
     }
 }
@@ -1156,7 +1168,7 @@ private fun LoadingSkeleton() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp.scaled()),
+                    .padding(vertical = 7.dp.scaled()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -1191,7 +1203,7 @@ private fun LoadingSkeleton() {
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(Modifier.padding(start = 46.dp.scaled()), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
         }
     }
 }

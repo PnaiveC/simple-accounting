@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.prologuez.simpleaccounting.domain.Money
 import cn.prologuez.simpleaccounting.domain.MonthTotals
+import cn.prologuez.simpleaccounting.domain.budgetRemainingPercent
 import cn.prologuez.simpleaccounting.domain.budgetUsedFraction
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
 import cn.prologuez.simpleaccounting.ui.theme.tabularFigures
@@ -102,10 +103,12 @@ internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("收入  ${state.totals.incomeText()}  ", color = LocalAppColors.current.income)
-            Text("结余  ${state.totals.balanceLabel()}")
+            Text("收支结余  ${state.totals.balanceLabel()}")
         }
         Spacer(Modifier.height(14.dp))
         if (state.hasBudget) {
+            Text("预算已用 ${100 - budgetRemainingPercent(state.budgetCents, spent)}%",
+                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 4.dp))
             LinearProgressIndicator(
                 progress = { budgetUsedFraction(state.budgetCents, spent) },
                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
@@ -115,7 +118,7 @@ internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (state.hasBudget) "生活费 · ${budgetStatusText(remaining)}  ›  " else "＋ 设置预算",
+            Text(if (state.hasBudget) "日常预算 · ${budgetStatusText(remaining)}  ›  " else "＋ 设置预算",
                 color = if (state.hasBudget && remaining < 0) LocalAppColors.current.budgetOverspent else colors.primary,
                 style = MaterialTheme.typography.labelLarge)
             state.pace.dailyAvailable?.let {
