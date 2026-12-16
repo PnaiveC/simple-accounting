@@ -1,20 +1,20 @@
 # 节流记账 · 开发交接
 
-2026-12-16 · 当前开发版 v0.6.2（versionCode 12），场景与结算已实现，待真机与真实账本验收。
+2026-12-16 · 当前开发版 v0.7.0（versionCode 13），四页调整和小屏记账已实现，待真机与真实账本验收。
 
 ## 下个会话从这里开始
 
 1. 先读 [AGENT.md](../AGENT.md)，核对分支、工作树与本地变更。详见 [v0.6.0 验收](V0.6.0.md)。
 2. 在隔离设备复测覆盖升级、备份恢复和小屏、大字体、深色模式。未操作真实账本。
 3. 按[场景与结算](EXPENSE-BUDGETS.md)验收两阶段，保留升级与结算结果。
-4. [v0.7.0 设计与验收](V0.7.0.md)已整理，尚未开发。优先做账本按日折叠与预算首屏，在小屏验证后再做复盘和设置。原分析计划见[路线图](ROADMAP.md)。
+4. 按 [v0.7.0 试用清单](V0.7.0.md) 检查折叠、分类限额、主题和键盘体验，确认后再按[路线图](ROADMAP.md)开展 v0.7.1 频次与单价分析。
 
 ## 当前能力与验收欠项
 
 - 应用 cn.prologuez.simpleaccounting，安卓本地单账本。月度生活费、年度预算和起止日期专项可并存。分类限额只算生活费。消费性质与归属独立。
 - 回款随原单归属。生活费按到账月回补，专项和年度即使结束也回补原预算。原单有关联时禁止编辑和删除。
 - 实际消费、净额与生活费用量分开计算。复盘按直接归属过滤，含下级的汇总在预算页查看。
-- JVM、Lint、Debug 构建与 59 项模拟器仪器测试通过。真机与真实数据待验收。
+- v0.7.0 JVM、Lint、Debug 构建与 Android 16 模拟器 59 项仪器测试通过。360 × 640 dp 合成账本升级和截图见 [验证记录](V0.7.0.md)。真机与真实数据待验收。
 
 ## 可运行链路
 
@@ -25,7 +25,7 @@
 | 删除 | 左滑/长按多选 → `MonthListInteraction` → `HomeViewModel.deleteEntries` |
 | 预算/觉察 | `HomeViewModel` 合并两月预算和账目 → `BudgetPace` / `BudgetBar` / `CategoryBudgets` / `SpendingInsightRow` |
 | 年度与专项 | `EntryDao` → `PlanSection` / `PlanPicker` / `PlanWarning`，金额与层级见 `Plan.kt` |
-| 场景和结算 | 专项卡 → Scenes / 月复盘；预算页 → Settlements → EntryDao 事务复核。改账后在原周期提示重新结算，确认前保留上次池余额。 |
+| 场景和结算 | 年度与专项 → 专项卡 → Scenes / 月复盘；预算页 → 结余池与结算 → Settlements → EntryDao 事务复核。改账后在原周期提示重新结算，确认前保留上次池余额。 |
 | 分类/标签 | 表单内管理 → `CategoryCatalog` / `TagRepository` |
 | 月/年报表 | 底栏复盘 → `ReportViewModel` → `buildReport` → `ReportScreen` |
 | 设置/导出/备份 | 我的 → `SettingsViewModel` + `CsvExporter` / `LedgerBackup` |

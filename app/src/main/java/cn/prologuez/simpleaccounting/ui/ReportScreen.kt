@@ -210,7 +210,7 @@ private fun ReportContent(
                     ),
                 ) {
                     item { ReportOverviewCard(state.aggregate.overview, state.filters) }
-                    if (state.comparison != null && state.comparison.insight.previousPeriod.hasEntries) {
+                    if (state.comparison != null) {
                         item { ComparisonCard(state.comparison, state.categories, showAdjusted = state.filters.nonRoutine == null) }
                     } else {
                         item {
@@ -218,8 +218,7 @@ private fun ReportContent(
                                 state.period.type != ReportPeriodType.MONTH -> "切换到月报可查看上月同期支出差额"
                                 state.filters.type == EntryType.INCOME -> "同期支出比较不适用于收入"
                                 state.filters.isActive && state.filters.type == null -> "筛选类型选择支出后可比较同期"
-                                state.comparison == null -> "同期暂无可比较的支出"
-                                else -> "上月同期无匹配记录，暂无支出差额"
+                                else -> "同期暂无可比较的支出"
                             }
                             Text(reason, style = MaterialTheme.typography.bodySmall, color = LocalAppColors.current.secondaryText)
                         }

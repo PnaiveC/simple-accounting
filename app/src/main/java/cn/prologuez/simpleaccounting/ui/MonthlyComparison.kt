@@ -26,7 +26,9 @@ data class MonthlyComparison(
     val current: List<Long>,
     val previous: List<Long>,
     val changes: List<Pair<Long, Long>>,
-)
+) {
+    val comparable get() = insight.previousPeriod.hasEntries
+}
 
 internal fun monthlyComparison(month: YearMonth, today: LocalDate, rows: List<EntryRecord>): MonthlyComparison? {
     if (month > YearMonth.from(today) || rows.isEmpty()) return null
@@ -60,7 +62,8 @@ internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>,
     val insight = data.insight
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(insight.monthOverMonthText(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (!data.comparable) Text("上月同期无匹配记录，暂无支出差额", style = MaterialTheme.typography.bodyMedium)
+            else Text(insight.monthOverMonthText(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("累计支出 · 金额单位为元", color = muted, style = MaterialTheme.typography.bodySmall)
             Canvas(Modifier.fillMaxWidth().padding(vertical = 12.dp).height(105.dp)) {
                 val max = maxOf(data.current.last(), data.previous.last())
@@ -79,13 +82,13 @@ internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>,
                     drawPath(path, color, style = Stroke(2.dp.toPx(), pathEffect = dash))
                 }
                 plot(data.current, tint, null)
-                plot(data.previous, muted, PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
+                if (data.comparable) plot(data.previous, muted, PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
             }
-            listOf(insight.period, insight.previousPeriod).forEachIndexed { index, period ->
+            listOfNotNull(insight.period, insight.previousPeriod.takeIf { data.comparable }).forEachIndexed { index, period ->
                 Text("${if (index == 0) "实线" else "虚线"}  ${period.start.monthValue}月1–${period.end.dayOfMonth}日    ¥${Money.formatCents(period.expenseCents)}",
                     color = if (index == 0) tint else muted, style = MaterialTheme.typography.bodySmall)
             }
-            if (data.changes.isNotEmpty()) {
+            if (data.comparable && data.changes.isNotEmpty()) {
                 Text(if (data.changes.size > 4) "分类变化 · 前四项" else "分类变化", Modifier.padding(top = 14.dp), fontWeight = FontWeight.SemiBold)
                 val largest = abs(data.changes.first().second)
                 data.changes.take(4).forEach { (id, delta) ->
@@ -102,7 +105,7 @@ internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>,
                     }
                 }
             }
-            if (showAdjusted) insight.withoutOneTimeExpenses?.let {
+            if (data.comparable && showAdjusted) insight.withoutOneTimeExpenses?.let {
                 val delta = it.differenceCents
                 val label = when {
                     delta == 0L -> "持平"
