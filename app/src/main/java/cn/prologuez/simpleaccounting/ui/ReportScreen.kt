@@ -209,14 +209,20 @@ private fun ReportContent(
                         bottom = 24.dp.scaled(),
                     ),
                 ) {
-                    if (state.period.type == ReportPeriodType.MONTH && !state.filters.isActive) {
-                        item { LivingCostCard(state.period.anchorMonth) }
-                    }
-                    state.comparison?.let { comparison ->
-                        item { ComparisonCard(comparison, state.categories, showAdjusted = state.filters.nonRoutine == null) }
-                    }
-                    item {
-                        ReportOverviewCard(state.aggregate.overview, state.filters)
+                    item { ReportOverviewCard(state.aggregate.overview, state.filters) }
+                    if (state.comparison != null && state.comparison.insight.previousPeriod.hasEntries) {
+                        item { ComparisonCard(state.comparison, state.categories, showAdjusted = state.filters.nonRoutine == null) }
+                    } else {
+                        item {
+                            val reason = when {
+                                state.period.type != ReportPeriodType.MONTH -> "切换到月报可查看上月同期支出差额"
+                                state.filters.type == EntryType.INCOME -> "同期支出比较不适用于收入"
+                                state.filters.isActive && state.filters.type == null -> "筛选类型选择支出后可比较同期"
+                                state.comparison == null -> "同期暂无可比较的支出"
+                                else -> "上月同期无匹配记录，暂无支出差额"
+                            }
+                            Text(reason, style = MaterialTheme.typography.bodySmall, color = LocalAppColors.current.secondaryText)
+                        }
                     }
                     item {
                         DailyTrendCard(
@@ -232,6 +238,9 @@ private fun ReportContent(
                             onDimensionChange = onDimensionChange,
                             onShareTypeChange = onShareTypeChange,
                         )
+                    }
+                    if (state.period.type == ReportPeriodType.MONTH && !state.filters.isActive) {
+                        item { LivingCostCard(state.period.anchorMonth) }
                     }
                     item {
                         DailyTableCard(

@@ -31,13 +31,15 @@ data class MonthlyComparison(
 internal fun monthlyComparison(month: YearMonth, today: LocalDate, rows: List<EntryRecord>): MonthlyComparison? {
     if (month > YearMonth.from(today) || rows.isEmpty()) return null
     val (current, previous) = rows.partition { it.date >= month.atDay(1) }
-    val insight = buildSpendingInsight(month, today, current, previous)
+    // 历史月也用两月共有的日期，整月总览不受影响。
+    val cutoff = minOf(today, month.atEndOfMonth())
+    val insight = buildSpendingInsight(month, cutoff, current, previous)
     if (insight.period.expenseCents == 0L && insight.previousPeriod.expenseCents == 0L) return null
     val changes = mutableMapOf<Long, Long>()
     fun cumulative(entries: List<EntryRecord>, period: SpendingPeriod, sign: Int): List<Long> {
         val daily = LongArray(period.end.dayOfMonth)
         for (entry in entries) {
-            if (entry.type != EntryType.EXPENSE || entry.date !in period.start..period.end) continue
+            if (entry.type != EntryType.EXPENSE || entry.refundOf != null || entry.date !in period.start..period.end) continue
             daily[entry.date.dayOfMonth - 1] += entry.amountCents
             changes[entry.categoryId] = changes.getOrDefault(entry.categoryId, 0L) + sign * entry.amountCents
         }

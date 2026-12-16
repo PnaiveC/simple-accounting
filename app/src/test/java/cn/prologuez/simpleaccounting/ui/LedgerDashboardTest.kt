@@ -13,6 +13,11 @@ class LedgerDashboardTest {
         val data = requireNotNull(monthlyComparison(month, month.atEndOfMonth(), listOf(
             row, row.copy(date = month.atDay(31)), row.copy(categoryId = 2, date = month.atDay(5).minusMonths(1)),
         )))
+        val historical = requireNotNull(monthlyComparison(month, month.plusMonths(2).atDay(1),
+            listOf(row, row.copy(date = month.atDay(31)), row.copy(date = month.atDay(5).minusMonths(1)))))
+        assertEquals(28, historical.insight.period.end.dayOfMonth)
+        assertEquals(28, historical.insight.previousPeriod.end.dayOfMonth)
+        assertEquals(600L, historical.current.last())
         assertEquals(29, data.current.size)
         assertEquals(600L, data.current.last())
         assertEquals(600L, data.previous.last())
