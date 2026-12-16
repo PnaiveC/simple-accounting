@@ -123,3 +123,6 @@ fun formatEntryTime(
     millis: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): String = Instant.ofEpochMilli(millis).atZone(zoneId).format(ENTRY_TIME_FORMAT)
+
+/** 窄高或大字时优先留出表单空间，可手动展开键盘。 */
+internal fun showKeypadInitially(heightDp: Int, fontScale: Float) = heightDp >= 540 * fontScale.coerceAtLeast(1f)

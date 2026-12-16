@@ -10,6 +10,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EntryFormUiStateTest {
+    @Test fun keyboardReservesSpaceForFields() {
+        org.junit.Assert.assertTrue(showKeypadInitially(640, 1f))
+        org.junit.Assert.assertFalse(showKeypadInitially(480, 1f))
+        org.junit.Assert.assertFalse(showKeypadInitially(640, 1.3f))
+    }
+
 
     private val ready = EntryFormUiState(
         isLoading = false,

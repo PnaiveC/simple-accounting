@@ -46,6 +46,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -138,6 +140,9 @@ private fun EntryFormContent(
     var showCategoryManager by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
     var showTagManager by remember { mutableStateOf(false) }
+    val height = LocalConfiguration.current.screenHeightDp
+    val fontScale = LocalDensity.current.fontScale
+    var keypadOpen by rememberSaveable(height, fontScale) { mutableStateOf(showKeypadInitially(height, fontScale)) }
     val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Surface(
@@ -148,7 +153,8 @@ private fun EntryFormContent(
             FormTopBar(
                 title = if (state.isEditing) "编辑账目" else "记一笔",
                 canSave = state.canSave,
-                showSave = isImeVisible,
+                showSave = isImeVisible || !keypadOpen,
+                onCollapse = { keypadOpen = false },
                 onClose = onClose,
                 onSave = onSave,
             )
@@ -171,7 +177,7 @@ private fun EntryFormContent(
                 if (state.isEditing && state.type == EntryType.EXPENSE && !state.isLoading) {
                     TextButton(onClick = onReturn, enabled = !state.isSaving) { Text("退款 / 报销 / 垫付收回 ›") }
                 }
-                AmountSection(state = state, onTypeChange = onTypeChange)
+                AmountSection(state, onTypeChange, onOneTimeExpenseChange)
                 if (state.type == EntryType.EXPENSE && state.planId > 0) PlanWarning(state)
                 CategorySection(
                     state = state,
@@ -203,12 +209,6 @@ private fun EntryFormContent(
                     }
                     if (state.type == EntryType.EXPENSE && !state.isLoading) {
                         PlanPicker(state.planId, state.date) { onPlan(requireNotNull(it)) }
-                        FilterChip(
-                            selected = state.isOneTimeExpense,
-                            onClick = { onOneTimeExpenseChange(!state.isOneTimeExpense) },
-                            label = { Text("非日常支出") },
-                            enabled = !state.isSaving,
-                        )
                     }
                     // 看历史月份记账时日期会落在那个月，用「切回今天」一键切回
                     if (state.date != state.today) {
@@ -238,9 +238,13 @@ private fun EntryFormContent(
             }
 
             // 表单固定在底部，需要避让手势导航条
-            if (!isImeVisible) {
+            if (!isImeVisible && !keypadOpen) {
+                TextButton(onClick = { keypadOpen = true }, modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+                    Text("展开数字键盘")
+                }
+            } else if (!isImeVisible) {
                 AmountKeypad(
-                    keyHeight = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 500) 38.dp else 52.dp,
+                    keyHeight = if (height < 700) 46.dp else 52.dp,
                     onKey = onKey,
                     innerModifier = Modifier.navigationBarsPadding(),
                     onSave = onSave,
@@ -307,6 +311,7 @@ private fun EntryFormContent(
 @Composable
 private fun FormTopBar(
     showSave: Boolean,
+    onCollapse: () -> Unit,
     title: String,
     canSave: Boolean,
     onClose: () -> Unit,
@@ -336,6 +341,8 @@ private fun FormTopBar(
                 modifier = Modifier.align(Alignment.CenterEnd),
             ) {
                 Text("保存")
+            } else TextButton(onClick = onCollapse, modifier = Modifier.align(Alignment.CenterEnd)) {
+                Text("收起键盘")
             }
         }
         HorizontalDivider()
@@ -346,6 +353,7 @@ private fun FormTopBar(
 private fun AmountSection(
     state: EntryFormUiState,
     onTypeChange: (EntryType) -> Unit,
+    onOneTimeExpenseChange: (Boolean) -> Unit,
 ) {
     val appColors = LocalAppColors.current
     val amountColor = when (state.type) {
@@ -355,26 +363,17 @@ private fun AmountSection(
 
     Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp.scaled())) {
         TypeSwitcher(type = state.type, onTypeChange = onTypeChange)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp.scaled()),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Text(
-                text = "¥",
-                style = MaterialTheme.typography.headlineSmall,
-                color = appColors.secondaryText,
-                modifier = Modifier.padding(bottom = 6.dp.scaled()),
-            )
-            Spacer(modifier = Modifier.width(6.dp.scaled()))
-            Text(
-                text = state.amountText,
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = amountColor,
-            )
+        FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (state.type == EntryType.EXPENSE && !state.isLoading) {
+                FilterChip(
+                    selected = state.isOneTimeExpense,
+                    onClick = { onOneTimeExpenseChange(!state.isOneTimeExpense) },
+                    label = { Text("非日常支出") },
+                    enabled = !state.isSaving,
+                )
+            }
+            Text("¥ ${state.amountText}", Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, color = amountColor)
         }
         val amountError = state.amountError
         if (amountError != null) {
