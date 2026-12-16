@@ -60,12 +60,7 @@ import cn.prologuez.simpleaccounting.ui.theme.tabularFigures
  */
 @Composable
 fun BudgetBar(
-    elapsed: Int,
-    days: Int,
-    monthLabel: String,
-    budgetCents: Long,
-    spentCents: Long,
-    previousBudgetCents: Long,
+    state: HomeUiState,
     onSaveBudget: (Long) -> Unit,
     onClearBudget: () -> Unit,
     onUsePreviousBudget: () -> Unit,
@@ -73,32 +68,21 @@ fun BudgetBar(
 ) {
     var showEditor by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        HorizontalDivider()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-        ) {
-            if (budgetCents > 0L) {
-                BudgetSummary(
-                    elapsed = elapsed,
-                    days = days,
-                    budgetCents = budgetCents,
-                    spentCents = spentCents,
-                    onClick = { showEditor = true },
-                )
-            } else {
-                EmptyBudgetEntry(onClick = { showEditor = true })
-            }
+    val budgetCents = state.budgetCents
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("日常预算", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (state.hasBudget) TextButton(onClick = { showEditor = true }) { Text("修改预算") }
         }
+        if (state.hasBudget) BudgetGauge(state) else EmptyBudgetEntry(onClick = { showEditor = true })
+        BudgetGuidance(state)
     }
 
     if (showEditor) {
         BudgetEditorDialog(
-            monthLabel = monthLabel,
+            monthLabel = formatMonthLabel(state.month),
             budgetCents = budgetCents,
-            previousBudgetCents = previousBudgetCents,
+            previousBudgetCents = state.previousBudgetCents,
             onSave = onSaveBudget,
             onClear = onClearBudget,
             onUsePreviousBudget = onUsePreviousBudget,
@@ -135,63 +119,6 @@ private fun EmptyBudgetEntry(onClick: () -> Unit) {
                 color = LocalAppColors.current.secondaryText,
             )
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BudgetSummary(
-    elapsed: Int,
-    days: Int,
-    budgetCents: Long,
-    spentCents: Long,
-    onClick: () -> Unit,
-) {
-    val level = budgetLevelOf(budgetCents, spentCents)
-    val remainingCents = budgetRemainingCents(budgetCents, spentCents)
-    val remainingPercent = budgetRemainingPercent(budgetCents, spentCents)
-    val levelColor = budgetLevelColor(level)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(
-                onClickLabel = "修改预算",
-                role = Role.Button,
-                onClick = onClick,
-            ),
-    ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp.scaled())) {
-            Text(
-                text = "修改预算  ›",
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.bodyMedium.tabularFigures(),
-            )
-            Text(
-                text = "已用 ${100 - remainingPercent}%",
-                style = MaterialTheme.typography.labelLarge.tabularFigures(),
-                color = levelColor,
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp.scaled()))
-        BudgetProgressBar(
-            fraction = budgetUsedFraction(budgetCents, spentCents),
-            color = budgetBarColor(level),
-        )
-        Spacer(modifier = Modifier.height(6.dp.scaled()))
-        if (elapsed in 1 until days) {
-            Text("时间进度  $elapsed / $days 天 · ${(elapsed * 100 + days / 2) / days}%", style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(6.dp))
-            BudgetProgressBar(elapsed.toFloat() / days, LocalAppColors.current.secondaryText)
-            Spacer(Modifier.height(6.dp))
-        }
-        Text(
-            text = budgetStatusText(remainingCents),
-            style = MaterialTheme.typography.bodySmall.tabularFigures(),
-            fontWeight = if (level == BudgetLevel.NORMAL) FontWeight.Normal else FontWeight.SemiBold,
-            color = if (level == BudgetLevel.NORMAL) LocalAppColors.current.secondaryText else levelColor,
-        )
     }
 }
 
@@ -327,7 +254,7 @@ internal fun BudgetEditorDialog(
 
 /** 剩余 ≤25% 的文字色：橙，其余用主色。 */
 @Composable
-private fun budgetLevelColor(level: BudgetLevel): Color = when (level) {
+internal fun budgetLevelColor(level: BudgetLevel): Color = when (level) {
     BudgetLevel.NORMAL -> MaterialTheme.colorScheme.primary
     BudgetLevel.LOW -> LocalAppColors.current.budgetLowText
     BudgetLevel.OVERSPENT -> LocalAppColors.current.budgetOverspent

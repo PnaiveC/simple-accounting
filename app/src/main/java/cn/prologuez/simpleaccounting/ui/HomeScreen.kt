@@ -412,21 +412,13 @@ private fun HomeContent(
                             state.isLoading -> LoadingSkeleton()
                             tab == LedgerTab.BUDGET -> key(state.month) {
                                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                                    Text("月生活费", style = MaterialTheme.typography.titleLarge)
-                                    BudgetGauge(state)
-                                    BudgetGuidance(state)
+                                    PlanSection(state)
                                     BudgetBar(
-                                        monthLabel = formatMonthLabel(state.month),
-                                        elapsed = state.pace.elapsed,
-                                        days = state.pace.days,
-                                        budgetCents = state.budgetCents,
-                                        spentCents = state.living.budgetSpent,
-                                        previousBudgetCents = state.previousBudgetCents,
+                                        state = state,
                                         onSaveBudget = onBudgetSave,
                                         onClearBudget = onBudgetClear,
                                         onUsePreviousBudget = onBudgetUsePrevious,
                                     )
-                                    PlanSection(state)
                                     CategoryBudgets(state, onLimit)
                                 }
                             }

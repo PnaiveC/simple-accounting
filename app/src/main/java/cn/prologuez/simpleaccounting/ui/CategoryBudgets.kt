@@ -32,7 +32,7 @@ internal fun BudgetGuidance(state: HomeUiState) {
             }
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("日均预算用量", style = MaterialTheme.typography.bodySmall)
+            Text("当前日均用量", style = MaterialTheme.typography.bodySmall)
             Text("¥${Money.formatCents(requireNotNull(pace.dailyAverage))}", style = MaterialTheme.typography.titleLarge)
         }
     }
@@ -50,14 +50,9 @@ internal fun BudgetGuidance(state: HomeUiState) {
             shape = RoundedCornerShape(14.dp),
             color = if (warning) LocalAppColors.current.budgetLowBar.copy(alpha = .16f) else colors.primaryContainer,
         ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text("按当前日均，月底预计用量 ¥${Money.formatCents(estimate)}",
-                    style = MaterialTheme.typography.bodyMedium)
-                if (message.isNotEmpty()) {
-                    Text(message, fontWeight = FontWeight.SemiBold,
-                        color = if (warning) LocalAppColors.current.budgetOverspent else colors.primary)
-                }
-            }
+            Text("月底预计 ¥${Money.formatCents(estimate)}" + if (message.isEmpty()) "" else " · $message",
+                Modifier.padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+                color = if (warning) LocalAppColors.current.budgetOverspent else colors.primary)
         }
     }
 }

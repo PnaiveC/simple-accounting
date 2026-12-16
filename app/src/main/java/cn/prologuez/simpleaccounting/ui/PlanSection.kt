@@ -83,7 +83,22 @@ internal fun PlanSection(state: HomeUiState) {
     val entities by remember(dao) { dao.observePlanned() }.collectAsState(emptyList())
     val entries = remember(entities) { entities.toRecords() }
     val history by remember(dao) { dao.observeSettlements() }.collectAsState(emptyList())
-    PoolSummary(history)
+    var section by remember { mutableStateOf<String?>(null) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf("年度与专项", "结余池与结算").forEach { name ->
+            TextButton(onClick = { section = if (section == name) null else name }) {
+                Text(name + if (section == name) " ▴" else " ▾")
+            }
+        }
+    }
+    if (section == null) return
+    if (section == "结余池与结算") {
+        PoolSummary(history)
+        if (state.month.atEndOfMonth() < state.asOfDate && state.hasBudget) {
+            SettlementButton(state.month.review(state.budgetCents, state.living.budgetSpent), history, dao)
+        }
+        return
+    }
     val today = state.asOfDate.toEpochDay()
     var editing by remember { mutableStateOf<Plan?>(null) }
     var all by remember { mutableStateOf(false) }
@@ -97,9 +112,6 @@ internal fun PlanSection(state: HomeUiState) {
         Details("${plans.label(id)} · 当月净额 ${netText(sum)}", rows.size) {
             rows.forEach { Text("${it.date}  ${it.categoryName}  ${it.note}  ${it.signedAmountText()}") }
         }
-    }
-    if (last < state.asOfDate && state.hasBudget) {
-        SettlementButton(state.month.review(state.budgetCents, state.living.budgetSpent), history, dao)
     }
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Text("年度与专项", style = MaterialTheme.typography.titleLarge)

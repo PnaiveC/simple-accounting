@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.prologuez.simpleaccounting.domain.budgetLevelOf
 import cn.prologuez.simpleaccounting.domain.Money
 import cn.prologuez.simpleaccounting.domain.MonthTotals
 import cn.prologuez.simpleaccounting.domain.budgetRemainingPercent
@@ -132,33 +133,39 @@ internal fun LedgerSummary(state: HomeUiState, openBudget: () -> Unit) {
 internal fun BudgetGauge(state: HomeUiState) {
     val spent = state.living.budgetSpent
     val remaining = state.budgetCents - spent
-    val tint = if (remaining < 0) LocalAppColors.current.budgetOverspent else MaterialTheme.colorScheme.primary
+    val tint = budgetLevelColor(budgetLevelOf(state.budgetCents, spent))
     val track = MaterialTheme.colorScheme.surfaceVariant
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (state.hasBudget) {
-            Box(contentAlignment = Alignment.BottomCenter) {
-                Canvas(Modifier.widthIn(max = 268.dp).fillMaxWidth().aspectRatio(2f)) {
-                    val stroke = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
-                    val diameter = size.width - stroke.width
-                    fun arc(fraction: Float, color: androidx.compose.ui.graphics.Color) =
-                        drawArc(color, 180f, 180f * fraction, false,
-                            Offset(stroke.width / 2, stroke.width / 2), Size(diameter, diameter), style = stroke)
-                    arc(1f, track)
-                    if (spent > 0) arc(budgetUsedFraction(state.budgetCents, spent), tint)
-                }
-                Column(Modifier.fillMaxWidth(.68f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (remaining < 0) "已超支" else "预算剩余", color = tint)
-                    Text("¥${Money.formatCents(remaining)}", color = tint,
-                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                }
+    val marker = MaterialTheme.colorScheme.onSurface
+    val pace = state.pace
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.widthIn(max = 126.dp).fillMaxWidth().aspectRatio(2f)) {
+                val stroke = Stroke(9.dp.toPx(), cap = StrokeCap.Round)
+                val radius = size.width / 2 - stroke.width
+                val center = Offset(size.width / 2, size.height - stroke.width / 2)
+                fun arc(fraction: Float, color: androidx.compose.ui.graphics.Color) =
+                    drawArc(color, 180f, 180f * fraction, false,
+                        center - Offset(radius, radius), Size(radius * 2, radius * 2), style = stroke)
+                arc(1f, track)
+                if (spent > 0) arc(budgetUsedFraction(state.budgetCents, spent), tint)
+                val angle = Math.PI * (1.0 + pace.elapsed.toDouble() / pace.days)
+                val direction = Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat())
+                drawLine(marker, center + direction * (radius - stroke.width),
+                    center + direction * (radius + stroke.width), 2.dp.toPx())
             }
-            Text("月生活费  ¥${Money.formatCents(state.budgetCents)}", Modifier.padding(top = 8.dp))
+            Text(if (remaining < 0) "已超支" else "剩余", color = tint, style = MaterialTheme.typography.bodySmall)
+            Text("¥${Money.formatCents(remaining)}", color = tint,
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
-        if (state.totals.returnedCents > 0) {
-            Text("生活费净支出 ${netText(state.living.netCents)}", style = MaterialTheme.typography.bodyMedium)
-            Text("回款按原单归属抵扣", style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            Text("总额  ¥${Money.formatCents(state.budgetCents)}")
+            Text("已用  ¥${Money.formatCents(spent)}", color = tint)
+            Text("用量 ${100 - budgetRemainingPercent(state.budgetCents, spent)}%", color = tint)
+            Text("刻度 · 已过 ${pace.elapsed}/${pace.days} 天", style = MaterialTheme.typography.bodySmall)
         }
-        Text("预算已用  ¥${Money.formatCents(spent)}", Modifier.padding(vertical = 12.dp),
-            color = LocalAppColors.current.secondaryText)
     }
+    if (state.living.returnedCents > 0) {
+        Text("回款按原单抵扣 · 日常净支出 ${netText(state.living.netCents)}", style = MaterialTheme.typography.bodySmall)
+    }
+    Spacer(Modifier.height(12.dp))
 }
