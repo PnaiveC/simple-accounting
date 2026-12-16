@@ -16,6 +16,11 @@ import org.junit.Test
  * 设置面板的 ViewModel：CSV 导出的内容口径。跑在 JVM 上（内存账本 adapter）。
  */
 class SettingsViewModelTest {
+    @Test fun themeChoicesMatchStoredModes() {
+        org.junit.Assert.assertEquals(listOf("跟随系统", "浅色", "深色"),
+            cn.prologuez.simpleaccounting.domain.ThemeMode.entries.map { it.displayLabel })
+    }
+
 
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
