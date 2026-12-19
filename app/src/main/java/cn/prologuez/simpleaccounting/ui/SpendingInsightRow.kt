@@ -79,7 +79,7 @@ fun SpendingInsightRow(
                     InsightDetailLine("排除非日常支出")
                     InsightDetailLine(insight.period.adjustedLine(adjusted.expenseCents))
                     InsightDetailLine(insight.previousPeriod.adjustedLine(adjusted.previousExpenseCents))
-                    InsightDetailLine(adjusted.changeLine())
+                    if (insight.previousPeriod.hasEntries) InsightDetailLine(adjusted.changeLine())
                 }
                 Spacer(modifier = Modifier.height(6.dp.scaled()))
                 InsightDetailLine("${insight.dailyAverageText()} · ${insight.daysScopeText()}")

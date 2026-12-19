@@ -30,6 +30,25 @@ class TrendGuidesTest {
     }
 
     @Test
+    fun budgetLineRequiresTheEntireLivingExpenseScopeWithoutReturns() {
+        val expense = ReportEntry(1, EntryType.EXPENSE, 500, 1, march.startDate, emptySet())
+        fun budget(other: ReportEntry, filters: ReportFilters = ReportFilters()): Long? {
+            val report = buildReport(march, march.endDate, listOf(expense, other), emptyMap(), emptyMap(),
+                filters, ReportDimension.CATEGORY, EntryType.EXPENSE)
+            return trendGuides(march, march.endDate, report.trend, emptyList(), filters, 31000,
+                report.budgetComparable).budget
+        }
+        val special = expense.copy(id = 2, planId = 7)
+        assertNull(budget(special))
+        assertNull(budget(expense.copy(returnKind = ReturnKind.REFUND)))
+        assertNull(budget(expense, ReportFilters(categoryIds = setOf(1))))
+        assertNull(budget(expense, ReportFilters(minimumAmountCents = 1)))
+        assertNull(budget(expense, ReportFilters(type = EntryType.EXPENSE, nonRoutine = false)))
+        assertEquals(1000L, budget(special, ReportFilters(type = EntryType.EXPENSE, planId = 0)))
+        assertEquals(1000L, budget(special.copy(date = march.startDate.minusDays(1))))
+    }
+
+    @Test
     fun incomeAndAnnualViewsDoNotUseMonthlyBudget() {
         val annual = march.withType(ReportPeriodType.YEAR)
         val entry = ReportEntry(1, EntryType.INCOME, 700, 1, march.startDate.minusYears(1), emptySet())

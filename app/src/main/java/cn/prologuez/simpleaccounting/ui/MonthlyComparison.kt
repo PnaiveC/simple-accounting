@@ -33,9 +33,7 @@ data class MonthlyComparison(
 internal fun monthlyComparison(month: YearMonth, today: LocalDate, rows: List<EntryRecord>): MonthlyComparison? {
     if (month > YearMonth.from(today) || rows.isEmpty()) return null
     val (current, previous) = rows.partition { it.date >= month.atDay(1) }
-    // 历史月也用两月共有的日期，整月总览不受影响。
-    val cutoff = minOf(today, month.atEndOfMonth())
-    val insight = buildSpendingInsight(month, cutoff, current, previous)
+    val insight = buildSpendingInsight(month, today, current, previous)
     if (insight.period.expenseCents == 0L && insight.previousPeriod.expenseCents == 0L) return null
     val changes = mutableMapOf<Long, Long>()
     fun cumulative(entries: List<EntryRecord>, period: SpendingPeriod, sign: Int): List<Long> {

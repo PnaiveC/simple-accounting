@@ -155,7 +155,7 @@ class MonthOverviewTest {
         val insight = requireNotNull(state.insight)
         assertFalse(insight.previousPeriod.hasEntries)
         assertNull(insight.allExpenses.percentChange)
-        assertEquals("较上月同期多花 ¥10.00", insight.monthOverMonthText())
+        assertEquals("上月同期无匹配记录", insight.monthOverMonthText())
     }
 
     @Test

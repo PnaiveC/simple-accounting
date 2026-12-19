@@ -62,7 +62,7 @@ class HomeUiStateTest {
             previousPeriod = base.previousPeriod.copy(hasEntries = false, expenseCents = 0L),
         )
 
-        assertEquals("较上月同期多花 ¥123.45", insight.monthOverMonthText())
+        assertEquals("上月同期无匹配记录", insight.monthOverMonthText())
     }
 
     @Test
@@ -73,7 +73,7 @@ class HomeUiStateTest {
 
         assertEquals("按整月 31 天", insight.daysScopeText())
         assertEquals("日均支出 ¥9.68", insight.dailyAverageText())
-        assertEquals("较前月多花 ¥13.45", insight.monthOverMonthText())
+        assertEquals("较上月同期多花 ¥13.45", insight.monthOverMonthText())
     }
 
     @Test

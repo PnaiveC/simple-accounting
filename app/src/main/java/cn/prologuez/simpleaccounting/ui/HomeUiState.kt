@@ -88,7 +88,8 @@ fun MonthTotals.incomeText(): String = "+${Money.formatCents(incomeCents)}"
 fun MonthTotals.expenseText(): String = "−${Money.formatCents(expenseCents)}"
 
 fun SpendingInsight.monthOverMonthText(): String {
-    val comparison = if (scope == InsightScope.ELAPSED_DAYS) "较上月同期" else "较前月"
+    if (!previousPeriod.hasEntries && period.hasEntries) return "上月同期无匹配记录"
+    val comparison = "较上月同期"
     val difference = allExpenses.differenceCents
     return when {
         difference > 0L -> "${comparison}多花 ¥${Money.formatCents(difference)}"

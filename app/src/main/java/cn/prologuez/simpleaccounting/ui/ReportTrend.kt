@@ -84,7 +84,14 @@ internal fun DailyTrendCard(
                     choices.forEach { option ->
                         val disabled = option == Guide.BUDGET && guides.budget == null
                         DropdownMenuItem(
-                            text = { Text(label(option) + if (disabled) "（未设置）" else "") },
+                            text = {
+                                val reason = when {
+                                    !disabled -> ""
+                                    guides.budgetInapplicable -> "（仅适用完整生活费且无回款）"
+                                    else -> "（未设置）"
+                                }
+                                Text(label(option) + reason)
+                            },
                             enabled = !disabled,
                             onClick = {
                                 preferred = option.name

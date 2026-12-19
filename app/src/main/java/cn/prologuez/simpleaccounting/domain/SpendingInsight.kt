@@ -61,11 +61,10 @@ fun buildSpendingInsight(
     val isCurrentMonth = month == YearMonth.from(today)
     val days = insightDaysInScope(month, today)
     val comparableDays = minOf(days, previousMonth.lengthOfMonth())
-    val endDay = if (isCurrentMonth) comparableDays else days
-    val previousEndDay = if (isCurrentMonth) comparableDays else previousMonth.lengthOfMonth()
+    // 历史月和当前月均按共有日比较，日均仍按本月完整可用天数。
     val occurredEntries = entries.filterNot { it.date.isAfter(today) }
-    val period = spendingPeriod(month, endDay, occurredEntries)
-    val expenseForDailyAverage = if (endDay == days) {
+    val period = spendingPeriod(month, comparableDays, occurredEntries)
+    val expenseForDailyAverage = if (comparableDays == days) {
         period.expenseCents
     } else {
         spendingPeriod(month, days, occurredEntries).expenseCents
@@ -73,7 +72,7 @@ fun buildSpendingInsight(
     return SpendingInsight(
         period = period,
         previousPeriod = spendingPeriod(
-            previousMonth, previousEndDay, previousEntries.filterNot { it.date.isAfter(today) },
+            previousMonth, comparableDays, previousEntries.filterNot { it.date.isAfter(today) },
         ),
         dailyAverageCents = dailyAverageCents(expenseForDailyAverage, days),
         daysInScope = days,

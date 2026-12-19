@@ -139,7 +139,10 @@ class ReportViewModel(
                     tags = data.tags,
                     comparison = monthlyComparison(query.period.anchorMonth, asOfDate, data.comparisonEntries),
                     aggregate = aggregate,
-                    guides = trendGuides(query.period, asOfDate, aggregate.trend, data.previous, query.filters, data.budget),
+                    guides = trendGuides(
+                        query.period, asOfDate, aggregate.trend, data.previous, query.filters,
+                        data.budget, aggregate.budgetComparable,
+                    ),
                 )
             }.onStart {
                 emit(

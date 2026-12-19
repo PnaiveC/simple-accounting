@@ -133,6 +133,7 @@ data class ReportAggregate(
     val shares: List<ReportShare> = emptyList(),
     val dailyRows: List<ReportDailyRow> = emptyList(),
     val matchingEntryCount: Int = 0,
+    val budgetComparable: Boolean = false,
 )
 
 /**
@@ -154,38 +155,29 @@ fun buildReport(
 ): ReportAggregate {
     val matched = entries
         .asSequence()
-        .filterNot { it.date.isAfter(today) }
+        .filter { it.date in period.startDate..minOf(period.endDate, today) }
         .filter(filters::matches)
         .sortedBy { it.date }
         .toList()
 
-    val (returns, filtered) = matched.partition { it.returnKind != null }
-    var income = 0L
-    var expense = 0L
-    val totalByDate = matched.groupBy { it.date }
-    val dailyRows = totalByDate.map { (date, dayEntries) ->
-        val dayIncome = dayEntries.filter { it.type == EntryType.INCOME }.sumOf { it.amountCents }
-        val dayExpense = dayEntries.filter { it.type == EntryType.EXPENSE && it.returnKind == null }.sumOf { it.amountCents }
-        income += dayIncome
-        expense += dayExpense
-        ReportDailyRow(
-            date = date,
-            incomeCents = dayIncome,
-            expenseCents = dayExpense,
-            returnedCents = dayEntries.filter { it.returnKind != null }.sumOf { it.amountCents },
-        )
+    val filtered = matched.filter { it.returnKind == null }
+    fun List<ReportEntry>.totals() = calculateMonthTotals(map { MoneyFlow(it.type, it.amountCents, it.returnKind) })
+    val totals = matched.totals()
+    val dailyRows = matched.groupBy { it.date }.map { (date, dayEntries) ->
+        val day = dayEntries.totals()
+        ReportDailyRow(date, day.incomeCents, day.expenseCents, day.returnedCents)
     }.sortedByDescending { it.date }
 
     val special = filtered.filter { it.type == EntryType.EXPENSE && it.nonRoutine }
     val overview = ReportOverview(
-        returnedCents = returns.sumOf { it.amountCents },
-        refundCents = returns.filter { it.returnKind == ReturnKind.REFUND }.sumOf { it.amountCents },
+        returnedCents = totals.returnedCents,
+        refundCents = totals.refundCents,
         largestCents = filtered.maxOfOrNull { it.amountCents } ?: 0,
         count = filtered.size,
         nonRoutineCents = special.sumOf { it.amountCents },
         nonRoutineCount = special.size,
-        expenseCents = expense,
-        incomeCents = income,
+        expenseCents = totals.expenseCents,
+        incomeCents = totals.incomeCents,
         elapsedDays = elapsedDays(period, today),
     )
 
@@ -229,6 +221,8 @@ fun buildReport(
         shares = shares,
         dailyRows = dailyRows,
         matchingEntryCount = matched.size,
+        // 生活费按净额扣减，原始消费趋势只在两者范围相同时与预算比较。
+        budgetComparable = matched.none { it.returnKind != null || (it.type == EntryType.EXPENSE && it.planId != 0L) },
     )
 }
 
@@ -305,11 +299,13 @@ data class TrendGuides(
     val median: Long = 0,
     val budget: Long? = null,
     val previous: List<Long> = emptyList(),
+    val budgetInapplicable: Boolean = false,
 )
 
 fun trendGuides(
     period: ReportPeriod, today: LocalDate, points: List<ReportTrendPoint>,
     previous: List<ReportEntry>, filters: ReportFilters, monthlyBudget: Long,
+    budgetComparable: Boolean = true,
 ): TrendGuides {
     val monthly = period.type == ReportPeriodType.MONTH
     val income = filters.type == EntryType.INCOME
@@ -329,10 +325,13 @@ fun trendGuides(
         val index = (if (monthly) entry.date.dayOfMonth else entry.date.monthValue) - 1
         if (index in values.indices) values[index] += entry.amountCents
     }
+    val canCompareBudget = monthly && !income && budgetComparable && (filters.planId ?: 0L) == 0L &&
+        filters.categoryIds.isEmpty() && filters.minimumAmountCents == null && filters.nonRoutine == null
     return TrendGuides(
+        budgetInapplicable = !canCompareBudget,
         average = roundedDivide(amounts.sum(), amounts.size.toLong()),
         median = low + roundedDivide(high - low, 2L),
-        budget = if (monthly && !income && (filters.planId ?: 0L) == 0L && monthlyBudget > 0)
+        budget = if (canCompareBudget && monthlyBudget > 0)
             roundedDivide(monthlyBudget, period.anchorMonth.lengthOfMonth().toLong()) else null,
         previous = values.toList(),
     )

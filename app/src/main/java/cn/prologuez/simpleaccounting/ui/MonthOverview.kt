@@ -70,7 +70,4 @@ fun buildMonthOverview(
 }
 
 private fun List<EntryRecord>.toMonthTotals(): MonthTotals =
-    calculateMonthTotals(filter { it.refundOf == null }.map { MoneyFlow(it.type, it.amountCents) }).copy(
-        returnedCents = filter { it.refundOf != null }.sumOf { it.amountCents },
-        refundCents = filter { it.returnKind == cn.prologuez.simpleaccounting.domain.ReturnKind.REFUND }.sumOf { it.amountCents },
-    )
+    calculateMonthTotals(map { MoneyFlow(it.type, it.amountCents, it.returnKind, it.refundOf != null) })
