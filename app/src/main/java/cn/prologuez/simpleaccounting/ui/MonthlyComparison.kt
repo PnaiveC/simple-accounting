@@ -1,12 +1,14 @@
 package cn.prologuez.simpleaccounting.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -17,44 +19,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.prologuez.simpleaccounting.domain.*
 import cn.prologuez.simpleaccounting.ui.theme.LocalAppColors
-import java.time.LocalDate
-import java.time.YearMonth
 import kotlin.math.abs
-
-data class MonthlyComparison(
-    val insight: SpendingInsight,
-    val current: List<Long>,
-    val previous: List<Long>,
-    val changes: List<Pair<Long, Long>>,
-) {
-    val comparable get() = insight.previousPeriod.hasEntries
-}
-
-internal fun monthlyComparison(month: YearMonth, today: LocalDate, rows: List<EntryRecord>): MonthlyComparison? {
-    if (month > YearMonth.from(today) || rows.isEmpty()) return null
-    val (current, previous) = rows.partition { it.date >= month.atDay(1) }
-    val insight = buildSpendingInsight(month, today, current, previous)
-    if (insight.period.expenseCents == 0L && insight.previousPeriod.expenseCents == 0L) return null
-    val changes = mutableMapOf<Long, Long>()
-    fun cumulative(entries: List<EntryRecord>, period: SpendingPeriod, sign: Int): List<Long> {
-        val daily = LongArray(period.end.dayOfMonth)
-        for (entry in entries) {
-            if (entry.type != EntryType.EXPENSE || entry.refundOf != null || entry.date !in period.start..period.end) continue
-            daily[entry.date.dayOfMonth - 1] += entry.amountCents
-            changes[entry.categoryId] = changes.getOrDefault(entry.categoryId, 0L) + sign * entry.amountCents
-        }
-        return daily.runningFold(0L, Long::plus)
-    }
-    return MonthlyComparison(
-        insight,
-        cumulative(current, insight.period, 1),
-        cumulative(previous, insight.previousPeriod, -1),
-        changes.toList().filter { it.second != 0L }.sortedByDescending { abs(it.second) },
-    )
-}
 
 @Composable
 internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>, showAdjusted: Boolean) {
+    var selected by remember(data) { mutableStateOf<Long?>(null) }
+    var showAll by remember(data) { mutableStateOf(false) }
+    val names = remember(categories) { categories.associate { it.id to it.name } }
     val tint = MaterialTheme.colorScheme.primary
     val muted = LocalAppColors.current.secondaryText
     val insight = data.insight
@@ -90,8 +61,8 @@ internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>,
                 Text(if (data.changes.size > 4) "分类变化 · 前四项" else "分类变化", Modifier.padding(top = 14.dp), fontWeight = FontWeight.SemiBold)
                 val largest = abs(data.changes.first().second)
                 data.changes.take(4).forEach { (id, delta) ->
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                        Text(categories.find { it.id == id }?.name ?: UNKNOWN_CATEGORY_NAME,
+                    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "查看两期流水") { selected = id }.padding(vertical = 10.dp)) {
+                        Text(names[id] ?: UNKNOWN_CATEGORY_NAME,
                             Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         Canvas(Modifier.weight(1.5f).height(18.dp)) {
                             drawLine(muted, Offset(center.x, 0f), Offset(center.x, size.height))
@@ -103,6 +74,9 @@ internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>,
                     }
                 }
             }
+            TextButton(onClick = { showAll = true }) {
+                Text(if (data.comparable) "查看全部分类与差额原因 ›" else "查看本期分类与流水 ›")
+            }
             if (data.comparable && showAdjusted) insight.withoutOneTimeExpenses?.let {
                 val delta = it.differenceCents
                 val label = when {
@@ -113,5 +87,11 @@ internal fun ComparisonCard(data: MonthlyComparison, categories: List<Category>,
                 Text("剔除非日常支出后，$label", Modifier.padding(top = 12.dp), color = tint)
             }
         }
+    }
+    val change = data.categories.find { it.categoryId == selected }
+    if (change != null) {
+        CategoryDetail(change, names[change.categoryId] ?: UNKNOWN_CATEGORY_NAME, data.comparable) { selected = null }
+    } else if (showAll) {
+        CategoryList(data, names, { selected = it }, { showAll = false })
     }
 }

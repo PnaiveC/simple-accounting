@@ -1,24 +1,22 @@
 package cn.prologuez.simpleaccounting.ui
 
-import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
-import cn.prologuez.simpleaccounting.domain.TrendGuides
-import cn.prologuez.simpleaccounting.domain.trendGuides
-import kotlinx.coroutines.flow.flowOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.local.entity.EntryEntity
-import cn.prologuez.simpleaccounting.data.repository.EntryTagLink
+import cn.prologuez.simpleaccounting.data.repository.BudgetRepository
+import cn.prologuez.simpleaccounting.data.repository.CategoryCatalog
 import cn.prologuez.simpleaccounting.data.repository.EntryRepository
+import cn.prologuez.simpleaccounting.data.repository.EntryTagLink
 import cn.prologuez.simpleaccounting.data.repository.TagRepository
 import cn.prologuez.simpleaccounting.data.toRecord
 import cn.prologuez.simpleaccounting.data.toRecords
-import cn.prologuez.simpleaccounting.domain.EntryRecord
 import cn.prologuez.simpleaccounting.domain.Category
+import cn.prologuez.simpleaccounting.domain.EntryRecord
 import cn.prologuez.simpleaccounting.domain.EntryType
+import cn.prologuez.simpleaccounting.domain.MonthlyComparison
 import cn.prologuez.simpleaccounting.domain.ReportAggregate
 import cn.prologuez.simpleaccounting.domain.ReportDimension
 import cn.prologuez.simpleaccounting.domain.ReportEntry
@@ -26,7 +24,10 @@ import cn.prologuez.simpleaccounting.domain.ReportFilters
 import cn.prologuez.simpleaccounting.domain.ReportPeriod
 import cn.prologuez.simpleaccounting.domain.ReportPeriodType
 import cn.prologuez.simpleaccounting.domain.Tag
+import cn.prologuez.simpleaccounting.domain.TrendGuides
 import cn.prologuez.simpleaccounting.domain.buildReport
+import cn.prologuez.simpleaccounting.domain.monthlyComparison
+import cn.prologuez.simpleaccounting.domain.trendGuides
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 

@@ -93,6 +93,10 @@ class ReportViewModelTest {
         assertEquals(5000L, regular.aggregate.overview.largestCents)
         assertEquals(3000L, regular.guides.previous[17])
         assertEquals(5000L, regular.aggregate.shares.single().amountCents)
+        val detail = requireNotNull(regular.comparison).categories.single()
+        assertEquals(second, detail.current.entries.single().id)
+        assertEquals(3000L, detail.previous.total)
+        assertEquals(2000L, detail.averageEffect)
         collector.cancel()
     }
 
