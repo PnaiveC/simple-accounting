@@ -86,6 +86,7 @@ data class ReportEntry(
     val nonRoutine: Boolean = false,
     val returnKind: ReturnKind? = null,
     val planId: Long = 0,
+    val note: String = "",
 )
 
 data class ReportOverview(
@@ -134,6 +135,7 @@ data class ReportAggregate(
     val dailyRows: List<ReportDailyRow> = emptyList(),
     val matchingEntryCount: Int = 0,
     val budgetComparable: Boolean = false,
+    val costs: List<CostGroup> = emptyList(),
 )
 
 /**
@@ -153,9 +155,10 @@ fun buildReport(
     dimension: ReportDimension,
     shareType: EntryType,
 ): ReportAggregate {
+    val range = period.startDate..minOf(period.endDate, today)
     val matched = entries
         .asSequence()
-        .filter { it.date in period.startDate..minOf(period.endDate, today) }
+        .filter { it.date in range }
         .filter(filters::matches)
         .sortedBy { it.date }
         .toList()
@@ -221,6 +224,7 @@ fun buildReport(
         shares = shares,
         dailyRows = dailyRows,
         matchingEntryCount = matched.size,
+        costs = expenseBreakdown(filtered, tagNames),
         // 生活费按净额扣减，原始消费趋势只在两者范围相同时与预算比较。
         budgetComparable = matched.none { it.returnKind != null || (it.type == EntryType.EXPENSE && it.planId != 0L) },
     )

@@ -200,6 +200,9 @@ private fun ReportContent(
                             onShareTypeChange = onShareTypeChange,
                         )
                     }
+                    if (state.aggregate.costs.isNotEmpty()) {
+                        item { CostBreakdownCard(state) }
+                    }
                     if (state.period.type == ReportPeriodType.MONTH && !state.filters.isActive) {
                         item { LivingCostCard(state.period.anchorMonth) }
                     }

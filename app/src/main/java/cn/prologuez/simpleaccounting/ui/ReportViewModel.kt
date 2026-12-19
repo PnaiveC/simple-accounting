@@ -245,6 +245,7 @@ private fun List<EntryTagLink>.toReportEntries(
         val record = entry.toRecord()
         ReportEntry(
             id = record.id,
+            note = record.note,
             nonRoutine = record.isOneTimeExpense,
             returnKind = record.returnKind,
             planId = record.planId,

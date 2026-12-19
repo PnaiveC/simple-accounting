@@ -28,7 +28,7 @@ internal fun LivingCostCard(month: YearMonth) {
             Text("正常生活日均支出", style = MaterialTheme.typography.titleMedium)
             if (cost == null) Text("暂无正常生活日") else {
                 Text("${netText(cost.daily)} · 已过 ${cost.days} 天")
-                Text("按生活费净额折算整月约 ${netText(cost.projected)}，仅供参考")
+                Text("剔除已勾选排除的场景日期，按生活费净额折算整月约 ${netText(cost.projected)}，仅供参考")
             }
         }
     }
