@@ -82,6 +82,11 @@ class HomeMonthDataTest {
 
         val state = currentState()
 
+        val dao = database.entryDao()
+        val first = september.atDay(1).toEpochDay()
+        assertEquals(null, dao.latestDay(first - 1).first())
+        assertEquals(first, dao.latestDay(first + 9).first())
+        assertEquals(first + 10, dao.latestDay(first + 10).first())
         assertEquals(2, state.rows.size)
         assertEquals(800_000L, state.totals.incomeCents)
         assertEquals(3_200L, state.totals.expenseCents)

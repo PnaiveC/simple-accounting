@@ -57,6 +57,7 @@ internal fun SettingsPanel(
             Text("外观主题", Modifier.weight(1f))
             Text("${themeMode.displayLabel}  ›", color = MaterialTheme.colorScheme.primary)
         }
+        ReminderControls()
         SettingsHeading("数据管理")
         DataAction(if (isExporting) "正在导出…" else "导出 CSV", "用于表格分析，不能恢复账本", onExportCsv, !isExporting)
         DataAction("备份账本 · JSON", "保存完整账本，请妥善保管明文文件", onBackup)

@@ -164,7 +164,11 @@ private fun LedgerScreen(container: cn.prologuez.simpleaccounting.di.AppContaine
     var tab by rememberSaveable { mutableStateOf(LedgerTab.BOOK) }
 
     // 表单入口是导航，不属于月度列表交互，留在这里
-    var formEntryId by rememberSaveable { mutableLongStateOf(FORM_CLOSED) }
+    var formEntryId by rememberSaveable {
+        val fromReminder = (context as? android.app.Activity)?.intent?.action ==
+            cn.prologuez.simpleaccounting.ADD_ENTRY
+        mutableLongStateOf(if (fromReminder) FORM_NEW_ENTRY else FORM_CLOSED)
+    }
     var isExporting by remember { mutableStateOf(false) }
     var pendingRestore by rememberSaveable { mutableStateOf<String?>(null) }
     var backupOperation by remember { mutableStateOf<String?>(null) }
@@ -400,6 +404,7 @@ private fun HomeContent(
                                 }
                             }
                             else -> key(state.month) {
+                                ReminderControls(state.asOfDate.toEpochDay())
                                 EntryList(
                                     state = state,
                                     selectedIds = listState.selectedIds,

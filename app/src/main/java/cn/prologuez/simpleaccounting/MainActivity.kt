@@ -14,6 +14,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) Reminders(this).apply { if (enabled) schedule() }
         setContent {
             val container = (applicationContext as SimpleAccountingApp).container
             val themeMode by container.themeModeStore.themeMode.collectAsState(

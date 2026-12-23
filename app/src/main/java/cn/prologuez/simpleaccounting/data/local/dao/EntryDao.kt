@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EntryDao {
+    @Query("SELECT MAX(occurredOn) FROM entries WHERE occurredOn <= :today")
+    fun latestDay(today: Long): Flow<Long?>
+
+
     @Query("SELECT * FROM settlements ORDER BY id DESC")
     fun observeSettlements(): Flow<List<Settlement>>
 
